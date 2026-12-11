@@ -678,4 +678,65 @@ describe("ProviderManagementView", () => {
     expect(frame).toContain("Select a provider:");
     expect(frame).toContain("Google Gemini");
   });
+
+  it("windows large discovered model lists to fit terminalRows and scrolls up and down cleanly", async () => {
+    const manyModels = Array.from({ length: 20 }, (_, i) => ({
+      id: `model-${i + 1}`,
+      displayName: `Model ${i + 1}`,
+      isRecommended: i === 0
+    }));
+    vi.spyOn(agentModule, "discoverAvailableModels").mockResolvedValue({
+      success: true,
+      models: manyModels
+    });
+
+    const { lastFrame, stdin } = render(
+      <ProviderManagementView
+        initialMode="onboarding"
+        profileStore={profileStore}
+        credentialStore={credentialStore}
+        onClose={() => {}}
+        terminalRows={24}
+      />
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+    stdin.write("\r"); // enter form
+    await new Promise((r) => setTimeout(r, 50));
+    stdin.write("test-key");
+    await new Promise((r) => setTimeout(r, 50));
+    stdin.write("\r"); // advance to model
+    await new Promise((r) => setTimeout(r, 100));
+
+    let frame = lastFrame() || "";
+    expect(frame).toContain("> Model 1 (model-1)");
+    expect(frame).toContain("more below");
+
+    // Navigate down 12 times to Model 13
+    for (let i = 0; i < 12; i++) {
+      stdin.write("\u001B[B");
+      await new Promise((r) => setTimeout(r, 20));
+    }
+
+    frame = lastFrame() || "";
+    expect(frame).toContain("> Model 13 (model-13)");
+    expect(frame).toContain("more above");
+    expect(frame).toContain("more below");
+
+    // Navigate back up 12 times to Model 1
+    for (let i = 0; i < 12; i++) {
+      stdin.write("\u001B[A");
+      await new Promise((r) => setTimeout(r, 20));
+    }
+
+    frame = lastFrame() || "";
+    expect(frame).toContain("> Model 1 (model-1)");
+    expect(frame).not.toContain("more above");
+
+    // Navigate up once more to wrap to bottom [ Custom Model ID... ]
+    stdin.write("\u001B[A");
+    await new Promise((r) => setTimeout(r, 30));
+    frame = lastFrame() || "";
+    expect(frame).toContain("> [ Custom Model ID... ]");
+  });
 });

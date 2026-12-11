@@ -50,8 +50,13 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
   onActivateProfile,
   onClose,
   terminalColumns: _terminalColumns = 80,
-  terminalRows: _terminalRows = 24
+  terminalRows
 }) => {
+  const effectiveTerminalRows =
+    terminalRows ??
+    (typeof process !== "undefined" && process.stdout?.rows
+      ? process.stdout.rows
+      : 24);
   const [mode, setMode] = useState<"onboarding-select" | "list" | "form" | "testing" | "show" | "confirm-delete">(
     initialMode === "onboarding" || initialMode === "add"
       ? "onboarding-select"
@@ -511,9 +516,10 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
         }
 
         const totalOptions = discoveredModels.length + 1;
+        const currentSelectedIndex = Math.max(0, Math.min(modelSelectIndex, totalOptions - 1));
 
         if (key.upArrow) {
-          const prev = (modelSelectIndex - 1 + totalOptions) % totalOptions;
+          const prev = (currentSelectedIndex - 1 + totalOptions) % totalOptions;
           setModelSelectIndex(prev);
           if (prev < discoveredModels.length) {
             setFormModel(discoveredModels[prev].id);
@@ -524,7 +530,7 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
         }
 
         if (key.downArrow) {
-          const next = (modelSelectIndex + 1) % totalOptions;
+          const next = (currentSelectedIndex + 1) % totalOptions;
           setModelSelectIndex(next);
           if (next < discoveredModels.length) {
             setFormModel(discoveredModels[next].id);
@@ -838,59 +844,98 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
                 )}
               </Box>
 
-              {isModelField && isFocused && !isDiscovering && !isCustomModel && (
-                <Box flexDirection="column" marginLeft={2}>
-                  {discoveredModels.map((m, mIdx) => {
-                    const isSelected = mIdx === modelSelectIndex;
-                    return (
-                      <Box key={m.id}>
-                        <Text color={isSelected ? "cyan" : "gray"} bold={isSelected}>
-                          {isSelected ? "> " : "  "}
-                        </Text>
-                        <Text color={isSelected ? "white" : "gray"} bold={isSelected}>
-                          {m.displayName || m.id}
-                        </Text>
-                        {m.displayName && m.displayName !== m.id && (
-                          <Text color="gray"> ({m.id})</Text>
-                        )}
-                        {m.isRecommended && (
-                          <Text color="green" bold>
-                            {" "}(Recommended)
-                          </Text>
-                        )}
-                      </Box>
-                    );
-                  })}
-                  <Box key="custom-model-option">
-                    <Text
-                      color={modelSelectIndex === discoveredModels.length ? "cyan" : "gray"}
-                      bold={modelSelectIndex === discoveredModels.length}
-                    >
-                      {modelSelectIndex === discoveredModels.length ? "> " : "  "}
-                    </Text>
-                    <Text
-                      color={modelSelectIndex === discoveredModels.length ? "white" : "gray"}
-                      bold={modelSelectIndex === discoveredModels.length}
-                    >
-                      [ Custom Model ID... ]
-                    </Text>
-                  </Box>
+              {isModelField && isFocused && !isDiscovering && !isCustomModel && (() => {
+                const totalOptions = discoveredModels.length + 1;
+                const safeIndex = Math.max(0, Math.min(modelSelectIndex, totalOptions - 1));
+                const maxVisibleOptions = Math.max(4, Math.min(12, effectiveTerminalRows - 14));
+                const needsWindow = totalOptions > maxVisibleOptions;
+                const windowSize = needsWindow ? Math.max(3, maxVisibleOptions - 2) : totalOptions;
+                let windowStart = 0;
+                if (needsWindow) {
+                  const half = Math.floor(windowSize / 2);
+                  windowStart = Math.max(0, safeIndex - half);
+                  if (windowStart + windowSize > totalOptions) {
+                    windowStart = Math.max(0, totalOptions - windowSize);
+                  }
+                }
+                const windowEnd = Math.min(totalOptions, windowStart + windowSize);
+                const visibleModels = discoveredModels.slice(
+                  windowStart,
+                  Math.min(windowEnd, discoveredModels.length)
+                );
+                const showCustomOption = windowEnd > discoveredModels.length;
 
-                  {discoveryError && (
+                return (
+                  <Box flexDirection="column" marginLeft={2}>
+                    {needsWindow && windowStart > 0 && (
+                      <Box key="models-scroll-up">
+                        <Text color="gray" dimColor>
+                          ▲ {windowStart} more above
+                        </Text>
+                      </Box>
+                    )}
+                    {visibleModels.map((m, sliceIdx) => {
+                      const mIdx = windowStart + sliceIdx;
+                      const isSelected = mIdx === safeIndex;
+                      return (
+                        <Box key={m.id}>
+                          <Text color={isSelected ? "cyan" : "gray"} bold={isSelected}>
+                            {isSelected ? "> " : "  "}
+                          </Text>
+                          <Text color={isSelected ? "white" : "gray"} bold={isSelected}>
+                            {m.displayName || m.id}
+                          </Text>
+                          {m.displayName && m.displayName !== m.id && (
+                            <Text color="gray"> ({m.id})</Text>
+                          )}
+                          {m.isRecommended && (
+                            <Text color="green" bold>
+                              {" "}(Recommended)
+                            </Text>
+                          )}
+                        </Box>
+                      );
+                    })}
+                    {showCustomOption && (
+                      <Box key="custom-model-option">
+                        <Text
+                          color={safeIndex === discoveredModels.length ? "cyan" : "gray"}
+                          bold={safeIndex === discoveredModels.length}
+                        >
+                          {safeIndex === discoveredModels.length ? "> " : "  "}
+                        </Text>
+                        <Text
+                          color={safeIndex === discoveredModels.length ? "white" : "gray"}
+                          bold={safeIndex === discoveredModels.length}
+                        >
+                          [ Custom Model ID... ]
+                        </Text>
+                      </Box>
+                    )}
+                    {needsWindow && windowEnd < totalOptions && (
+                      <Box key="models-scroll-down">
+                        <Text color="gray" dimColor>
+                          ▼ {totalOptions - windowEnd} more below
+                        </Text>
+                      </Box>
+                    )}
+
+                    {discoveryError && (
+                      <Box marginTop={0}>
+                        <Text color="yellow">
+                          ⚠ Fallback models in use: {discoveryError}
+                        </Text>
+                      </Box>
+                    )}
+
                     <Box marginTop={0}>
-                      <Text color="yellow">
-                        ⚠ Fallback models in use: {discoveryError}
+                      <Text color="gray">
+                        [↑/↓] Select   [Enter] Confirm   [m] Custom ID   [r] Refresh
                       </Text>
                     </Box>
-                  )}
-
-                  <Box marginTop={0}>
-                    <Text color="gray">
-                      [↑/↓] Select   [Enter] Confirm   [m] Custom ID   [r] Refresh
-                    </Text>
                   </Box>
-                </Box>
-              )}
+                );
+              })()}
 
               {isModelField && isFocused && isCustomModel && (
                 <Box marginLeft={2}>
