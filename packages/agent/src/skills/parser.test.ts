@@ -132,4 +132,34 @@ version: 1.0.0
 
     expect(() => parseSkillMarkdown(invalidCategory)).toThrow("Invalid category 'invalid-category'");
   });
+
+  it("parses references cleanly in linear time without ReDoS on pathological inputs", () => {
+    const spaces = " ".repeat(10000);
+    const repeatedParens = "(a".repeat(10000);
+    const markdown = `---
+name: redos-check
+description: Verifies linear-time reference parsing
+category: testing
+version: 1.0.0
+---
+
+## References
+- DocWithDesc: refs/guide.md   ( Detailed guide )
+- DocNoDesc: refs/plain.md
+- SpacesOnly: path/file.md${spaces}unclosed
+- RepeatedParens: ${repeatedParens}
+`;
+
+    const start = Date.now();
+    const skill = parseSkillMarkdown(markdown);
+    const elapsedMs = Date.now() - start;
+
+    expect(elapsedMs).toBeLessThan(1000);
+    expect(skill.references).toEqual([
+      { name: "DocWithDesc", path: "refs/guide.md", description: "Detailed guide" },
+      { name: "DocNoDesc", path: "refs/plain.md", description: undefined },
+      { name: "SpacesOnly", path: `path/file.md${spaces}unclosed`, description: undefined },
+      { name: "RepeatedParens", path: repeatedParens, description: undefined }
+    ]);
+  });
 });

@@ -118,10 +118,12 @@ function parseReferencesSection(content: string): SkillReference[] {
       let rest = cleanLine.slice(colonIdx + 1).trim();
       let description: string | undefined;
 
-      const parenMatch = rest.match(/^(.*?)\s*\((.*?)\)$/);
-      if (parenMatch) {
-        rest = parenMatch[1].trim();
-        description = parenMatch[2].trim();
+      if (rest.endsWith(")")) {
+        const openParenIdx = rest.indexOf("(");
+        if (openParenIdx !== -1) {
+          description = rest.slice(openParenIdx + 1, -1).trim();
+          rest = rest.slice(0, openParenIdx).trim();
+        }
       }
 
       references.push({ name, path: rest, description });
