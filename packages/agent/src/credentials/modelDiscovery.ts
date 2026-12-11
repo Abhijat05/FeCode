@@ -68,6 +68,13 @@ export function getCuratedDefaultModels(providerId: string): DiscoveredModel[] {
         { id: "claude-3-5-haiku-latest", displayName: "Claude 3.5 Haiku" },
         { id: "claude-3-opus-latest", displayName: "Claude 3 Opus" }
       ];
+    case "sarvam":
+      return [
+        { id: "sarvam-105b", displayName: "Sarvam 105B", isRecommended: true },
+        { id: "sarvam-105b-conversations", displayName: "Sarvam 105B Conversations" },
+        { id: "sarvam-30b", displayName: "Sarvam 30B" },
+        { id: "sarvam-m", displayName: "Sarvam M" }
+      ];
     default:
       return [];
   }
@@ -485,6 +492,63 @@ export async function discoverAvailableModels(
           "claude-3-opus-latest"
         ];
         const ordered = orderWithPinned(filtered, pinnedOrder, sonnetId);
+
+        return {
+          success: true,
+          models: ordered
+        };
+      }
+
+      case "sarvam": {
+        if (!apiKey) {
+          throw new Error("Sarvam requires an API key.");
+        }
+        const resolvedBaseUrl = baseUrl || "https://api.sarvam.ai/v2";
+        const OpenAIModule = await import("openai");
+        const OpenAI = OpenAIModule.default || OpenAIModule;
+        const client = new OpenAI({
+          baseURL: resolvedBaseUrl,
+          apiKey,
+          defaultHeaders: {
+            "api-subscription-key": apiKey
+          },
+          maxRetries: 0,
+          timeout: timeoutMs
+        });
+
+        const response = await client.models.list({ signal });
+        const rawItems = await extractRawList(response);
+
+        const filtered: DiscoveredModel[] = [];
+        for (const item of rawItems) {
+          const id = String(item.id || "");
+          const lowerId = id.toLowerCase();
+          if (
+            !id ||
+            lowerId.includes("embedding") ||
+            lowerId.includes("saarika") ||
+            lowerId.includes("bulbul") ||
+            lowerId.includes("whisper")
+          ) {
+            continue;
+          }
+          filtered.push({
+            id,
+            displayName: item.display_name || item.displayName || item.name || id,
+            description: item.description
+          });
+        }
+
+        const pinnedOrder = [
+          "sarvam-105b",
+          "sarvam-105b-conversations",
+          "sarvam-30b",
+          "sarvam-m"
+        ];
+        const recommendedId = filtered.some((m) => m.id === "sarvam-105b")
+          ? "sarvam-105b"
+          : undefined;
+        const ordered = orderWithPinned(filtered, pinnedOrder, recommendedId);
 
         return {
           success: true,

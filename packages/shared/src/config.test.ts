@@ -104,6 +104,18 @@ describe("loadConfig", () => {
     expect(config.openaiCompatibleApiKey).toBe("nvapi-separate-key");
     expect(config.openaiBaseUrl).toBe("https://integrate.api.nvidia.com/v1");
   });
+
+  it("loads sarvam provider defaults and credentials", () => {
+    process.env.FE_PROVIDER = "sarvam";
+    delete process.env.FE_MODEL;
+    process.env.SARVAM_API_KEY = "sk_sarvam_test_1234567890";
+
+    const config = loadConfig({ cwd: tmpDir });
+    expect(config.provider).toBe("sarvam");
+    expect(config.model).toBe("sarvam-105b");
+    expect(config.sarvamApiKey).toBe("sk_sarvam_test_1234567890");
+    expect(config.sarvamBaseUrl).toBe("https://api.sarvam.ai/v2");
+  });
 });
 
 describe("maskSecret", () => {

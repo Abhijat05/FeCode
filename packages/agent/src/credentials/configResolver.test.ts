@@ -28,6 +28,10 @@ describe("Configuration Resolution and Precedence", () => {
     delete process.env.FE_OPENAI_COMPATIBLE_API_KEY;
     delete process.env.OPENAI_BASE_URL;
     delete process.env.FE_OPENAI_BASE_URL;
+    delete process.env.SARVAM_API_KEY;
+    delete process.env.FE_SARVAM_API_KEY;
+    delete process.env.SARVAM_BASE_URL;
+    delete process.env.FE_SARVAM_BASE_URL;
 
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "fecode-res-test-"));
     testFilePath = path.join(tmpDir, "providers.json");
@@ -137,5 +141,31 @@ describe("Configuration Resolution and Precedence", () => {
     expect(resolved.source).toBe("none");
     expect(resolved.needsOnboarding).toBe(true);
     expect(resolved.explicitEnvError).toBeUndefined();
+  });
+
+  it("Precedence 1: Resolves explicit sarvam configuration and reports missing SARVAM_API_KEY", async () => {
+    process.env.FE_PROVIDER = "sarvam";
+    process.env.SARVAM_API_KEY = "sk_sarvam_test_1234567890";
+
+    const resolved = await resolveActiveConfiguration({
+      cwd: tmpDir,
+      profileStore,
+      credentialStore
+    });
+
+    expect(resolved.source).toBe("environment");
+    expect(resolved.provider).toBe("sarvam");
+    expect(resolved.model).toBe("sarvam-105b");
+    expect(resolved.apiKey).toBe("sk_sarvam_test_1234567890");
+    expect(resolved.baseUrl).toBe("https://api.sarvam.ai/v2");
+    expect(resolved.explicitEnvError).toBeUndefined();
+
+    delete process.env.SARVAM_API_KEY;
+    const missingKey = await resolveActiveConfiguration({
+      cwd: tmpDir,
+      profileStore,
+      credentialStore
+    });
+    expect(missingKey.explicitEnvError).toContain("SARVAM_API_KEY is not configured");
   });
 });

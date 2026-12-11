@@ -53,6 +53,14 @@ describe("ConnectionTester", () => {
     });
     expect(compatResult.success).toBe(false);
     expect(compatResult.message).toContain("base URL");
+
+    // Missing API key for Sarvam
+    const sarvamResult = await testProviderConnection({
+      providerId: "sarvam",
+      model: "sarvam-105b"
+    });
+    expect(sarvamResult.success).toBe(false);
+    expect(sarvamResult.message).toContain("API key");
   });
 
   it("classifies error categories cleanly using the error classification system", async () => {

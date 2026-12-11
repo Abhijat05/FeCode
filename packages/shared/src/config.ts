@@ -16,8 +16,10 @@ export interface FeCodeConfig {
   openaiCompatibleApiKey?: string;
   geminiApiKey?: string;
   anthropicApiKey?: string;
+  sarvamApiKey?: string;
   ollamaBaseUrl?: string;
   openaiBaseUrl?: string;
+  sarvamBaseUrl?: string;
   fallback?: ProviderFallbackConfig;
 }
 
@@ -65,7 +67,9 @@ export function loadConfig(options: LoadConfigOptions = {}): FeCodeConfig {
           ? ""
           : provider === "anthropic"
             ? "claude-sonnet-5-5"
-            : "gpt-4o";
+            : provider === "sarvam"
+              ? "sarvam-105b"
+              : "gpt-4o";
 
   const model = process.env.FE_MODEL || defaultModel;
   const openaiApiKey = process.env.OPENAI_API_KEY || process.env.FE_OPENAI_API_KEY;
@@ -75,10 +79,15 @@ export function loadConfig(options: LoadConfigOptions = {}): FeCodeConfig {
     openaiApiKey;
   const geminiApiKey = process.env.GEMINI_API_KEY || process.env.FE_GEMINI_API_KEY;
   const anthropicApiKey = process.env.ANTHROPIC_API_KEY || process.env.FE_ANTHROPIC_API_KEY;
+  const sarvamApiKey = process.env.SARVAM_API_KEY || process.env.FE_SARVAM_API_KEY;
   const ollamaBaseUrl =
     process.env.OLLAMA_BASE_URL || "http://localhost:11434/v1";
   const openaiBaseUrl =
     process.env.OPENAI_BASE_URL || process.env.FE_OPENAI_BASE_URL;
+  const sarvamBaseUrl =
+    process.env.SARVAM_BASE_URL ||
+    process.env.FE_SARVAM_BASE_URL ||
+    "https://api.sarvam.ai/v2";
 
   const autoFallback = process.env.FE_AUTO_FALLBACK === "true";
   const fallbackProvidersEnv = process.env.FE_FALLBACK_PROVIDERS;
@@ -106,8 +115,10 @@ export function loadConfig(options: LoadConfigOptions = {}): FeCodeConfig {
     openaiCompatibleApiKey,
     geminiApiKey,
     anthropicApiKey,
+    sarvamApiKey,
     ollamaBaseUrl,
     openaiBaseUrl,
+    sarvamBaseUrl,
     fallback
   };
 }

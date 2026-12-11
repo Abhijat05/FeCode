@@ -201,6 +201,36 @@ export async function testProviderConnection(
         break;
       }
 
+      case "sarvam": {
+        if (!apiKey) {
+          throw new Error("Sarvam requires an API key.");
+        }
+        const resolvedBaseUrl = baseUrl || "https://api.sarvam.ai/v2";
+        const OpenAIModule = await import("openai");
+        const OpenAI = OpenAIModule.default || OpenAIModule;
+        const client = new OpenAI({
+          baseURL: resolvedBaseUrl,
+          apiKey,
+          defaultHeaders: {
+            "api-subscription-key": apiKey
+          },
+          maxRetries: 0,
+          timeout: timeoutMs
+        });
+
+        try {
+          await client.models.retrieve(model, { signal });
+        } catch (err: unknown) {
+          const status = (err as { status?: number })?.status;
+          if (status === 404 || status === 400 || status === 405) {
+            await client.models.list({ signal });
+          } else {
+            throw err;
+          }
+        }
+        break;
+      }
+
       default:
         throw new Error(`Unsupported provider ID for connection test: "${providerId}"`);
     }

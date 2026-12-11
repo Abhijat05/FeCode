@@ -29,6 +29,18 @@ export function hasExplicitEnvConfig(env: NodeJS.ProcessEnv = process.env): bool
   if (env.FE_ANTHROPIC_API_KEY && env.FE_ANTHROPIC_API_KEY.trim().length > 0) {
     return true;
   }
+  if (env.SARVAM_API_KEY && env.SARVAM_API_KEY.trim().length > 0) {
+    return true;
+  }
+  if (env.FE_SARVAM_API_KEY && env.FE_SARVAM_API_KEY.trim().length > 0) {
+    return true;
+  }
+  if (env.SARVAM_BASE_URL && env.SARVAM_BASE_URL.trim().length > 0) {
+    return true;
+  }
+  if (env.FE_SARVAM_BASE_URL && env.FE_SARVAM_BASE_URL.trim().length > 0) {
+    return true;
+  }
   if (env.OPENAI_COMPATIBLE_API_KEY && env.OPENAI_COMPATIBLE_API_KEY.trim().length > 0) {
     return true;
   }
@@ -117,6 +129,19 @@ export async function resolveActiveConfiguration(
             model,
             needsOnboarding: false,
             explicitEnvError: "ANTHROPIC_API_KEY is not configured in environment or .env file."
+          };
+        }
+        break;
+      case "sarvam":
+        apiKey = config.sarvamApiKey;
+        baseUrl = config.sarvamBaseUrl;
+        if (!apiKey) {
+          return {
+            source: "environment",
+            provider,
+            model,
+            needsOnboarding: false,
+            explicitEnvError: "SARVAM_API_KEY is not configured in environment or .env file."
           };
         }
         break;

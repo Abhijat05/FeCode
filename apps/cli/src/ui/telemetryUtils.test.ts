@@ -28,6 +28,12 @@ describe("telemetryUtils", () => {
       expect(getModelContextLimit("mistralai/mistral-large")).toBe(128_000);
     });
 
+    it("returns 128k for Sarvam 105B and 32k for sarvam-105b-conversations", () => {
+      expect(getModelContextLimit("sarvam-105b", "sarvam")).toBe(128_000);
+      expect(getModelContextLimit("sarvam-105b-conversations", "sarvam")).toBe(32_000);
+      expect(getModelContextLimit(undefined, "sarvam")).toBe(128_000);
+    });
+
     it("defaults to 128k for unknown models", () => {
       expect(getModelContextLimit(undefined, undefined)).toBe(128_000);
     });

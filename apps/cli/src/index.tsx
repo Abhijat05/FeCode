@@ -56,11 +56,13 @@ Options:
   -r, --resume <id>   Resume a previous session or historical run by ID
 
 Environment Variables:
-  FE_PROVIDER         LLM provider ('gemini', 'openai', 'anthropic', 'ollama', 'openai-compatible') [default: gemini]
-  FE_MODEL            Model name [default: gemini-2.5-flash / gpt-4o / claude-sonnet-5-5 / qwen2.5-coder]
+  FE_PROVIDER         LLM provider ('gemini', 'openai', 'anthropic', 'sarvam', 'ollama', 'openai-compatible') [default: gemini]
+  FE_MODEL            Model name [default: gemini-2.5-flash / gpt-4o / claude-sonnet-5-5 / sarvam-105b / qwen2.5-coder]
   GEMINI_API_KEY      API key for Google Gemini provider
   OPENAI_API_KEY      API key for OpenAI or OpenAI-compatible provider
   ANTHROPIC_API_KEY   API key for Anthropic Claude provider
+  SARVAM_API_KEY      API key for Sarvam AI provider
+  SARVAM_BASE_URL     Base URL for Sarvam AI provider [default: https://api.sarvam.ai/v2]
   OPENAI_BASE_URL     Base URL for OpenAI or OpenAI-compatible provider
   OLLAMA_BASE_URL     Base URL for Ollama provider [default: http://localhost:11434/v1]
 
@@ -191,7 +193,9 @@ Interactive Commands (inside TUI):
             ? config.openaiCompatibleApiKey
             : providerName === "anthropic"
               ? config.anthropicApiKey
-              : undefined
+              : providerName === "sarvam"
+                ? config.sarvamApiKey
+                : undefined
     );
 
     const baseUrl = resolved.baseUrl || (
@@ -199,7 +203,9 @@ Interactive Commands (inside TUI):
         ? config.ollamaBaseUrl
         : providerName === "openai-compatible"
           ? config.openaiBaseUrl
-          : undefined
+          : providerName === "sarvam"
+            ? config.sarvamBaseUrl
+            : undefined
     );
 
     const modelProvider = needsOnboarding
@@ -217,8 +223,10 @@ Interactive Commands (inside TUI):
             openaiApiKey: apiKey || config.openaiApiKey,
             openaiCompatibleApiKey: apiKey || config.openaiCompatibleApiKey,
             anthropicApiKey: apiKey || config.anthropicApiKey,
+            sarvamApiKey: apiKey || config.sarvamApiKey,
             ollamaBaseUrl: baseUrl || config.ollamaBaseUrl,
             openaiBaseUrl: baseUrl || config.openaiBaseUrl,
+            sarvamBaseUrl: baseUrl || config.sarvamBaseUrl,
             maxRetriesPerProvider: config.fallback.maxRetriesPerProvider,
             maxTotalFallbackSwitches: config.fallback.maxTotalFallbackSwitches
           })

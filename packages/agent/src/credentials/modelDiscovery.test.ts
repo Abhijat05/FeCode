@@ -452,7 +452,7 @@ describe("Model Discovery Engine (packages/agent/src/credentials/modelDiscovery)
     });
 
     it("returns curated default models for each supported provider", () => {
-      const providers = ["gemini", "openai", "ollama", "openai-compatible", "anthropic"];
+      const providers = ["gemini", "openai", "ollama", "openai-compatible", "anthropic", "sarvam"];
       for (const provider of providers) {
         const defaults: DiscoveredModel[] = getCuratedDefaultModels(provider);
         expect(defaults.length).toBeGreaterThan(0);
@@ -461,6 +461,31 @@ describe("Model Discovery Engine (packages/agent/src/credentials/modelDiscovery)
 
       const unknown = getCuratedDefaultModels("non-existent-provider");
       expect(unknown).toEqual([]);
+    });
+
+    it("discovers Sarvam models, excludes non-chat speech models, and pins sarvam-105b", async () => {
+      mockOpenAIList.mockResolvedValue({
+        data: [
+          { id: "sarvam-30b" },
+          { id: "saarika:v2" },
+          { id: "bulbul:v2" },
+          { id: "sarvam-105b" },
+          { id: "sarvam-105b-conversations" }
+        ]
+      });
+
+      const result = await discoverAvailableModels({
+        providerId: "sarvam",
+        apiKey: "sk_sarvam_test_1234567890"
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.models.map((m) => m.id)).toEqual([
+        "sarvam-105b",
+        "sarvam-105b-conversations",
+        "sarvam-30b"
+      ]);
+      expect(result.models[0].isRecommended).toBe(true);
     });
 
     it("is re-exported by @fecode/agent root and credentials index", async () => {

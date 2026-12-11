@@ -47,6 +47,15 @@ describe("createModelProvider", () => {
     expect(provider.id).toBe("anthropic");
   });
 
+  it("creates SarvamModelProvider when provider is 'sarvam'", () => {
+    process.env.SARVAM_API_KEY = "sk_sarvam_test_1234567890";
+    const provider = createModelProvider({
+      provider: "sarvam"
+    });
+
+    expect(provider.id).toBe("sarvam");
+  });
+
   it("creates OpenAICompatibleModelProvider when provider is 'openai-compatible'", () => {
     const provider = createModelProvider({
       provider: "openai-compatible",
@@ -249,5 +258,25 @@ describe("createConfiguredFallbackChain", () => {
 
     const candidates = chain.getCandidates();
     expect(candidates.map((c) => c.provider.id)).toEqual(["gemini", "anthropic", "openai"]);
+  });
+
+  it("supports sarvam as primary and fallback provider when configured", () => {
+    process.env.SARVAM_API_KEY = "sk_sarvam_test_1234567890";
+    const primaryChain = createConfiguredFallbackChain({
+      primaryProvider: "sarvam",
+      sarvamApiKey: "sk_sarvam_test_1234567890",
+      fallbackProviders: ["openai"]
+    });
+    expect(primaryChain.getActiveProviderId()).toBe("sarvam");
+
+    const fallbackChain = createConfiguredFallbackChain({
+      primaryProvider: "gemini",
+      fallbackProviders: ["sarvam", "openai"]
+    });
+    expect(fallbackChain.getCandidates().map((c) => c.provider.id)).toEqual([
+      "gemini",
+      "sarvam",
+      "openai"
+    ]);
   });
 });

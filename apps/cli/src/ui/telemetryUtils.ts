@@ -14,6 +14,12 @@ export function getModelContextLimit(modelName?: string, providerName?: string):
   if (model.includes("deepseek") || model.includes("qwen") || model.includes("mistral")) {
     return 128_000;
   }
+  if (model.includes("sarvam-105b-conversations")) {
+    return 32_000;
+  }
+  if (provider === "sarvam" || model.includes("sarvam")) {
+    return 128_000;
+  }
   return 128_000;
 }
 

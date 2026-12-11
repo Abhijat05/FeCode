@@ -3,6 +3,7 @@ import { OpenAICompatibleModelProvider } from "./providers/openai-compatible/ind
 import { GeminiModelProvider } from "./providers/gemini/index.js";
 import { OllamaModelProvider } from "./providers/ollama/index.js";
 import { AnthropicModelProvider } from "./providers/anthropic/index.js";
+import { SarvamModelProvider } from "./providers/sarvam/index.js";
 import { FallbackModelProvider, type FallbackEvent, type FallbackCandidate } from "./fallback/fallbackProvider.js";
 import type { ModelProvider } from "./types.js";
 
@@ -45,6 +46,12 @@ export function createModelProvider(config: ModelConfig): ModelProvider {
         model: config.model,
         baseURL: config.baseUrl
       });
+    case "sarvam":
+      return new SarvamModelProvider({
+        apiKey: config.apiKey,
+        model: config.model,
+        baseUrl: config.baseUrl
+      });
     default:
       throw new Error(`Unsupported model provider: ${config.provider}`);
   }
@@ -58,8 +65,10 @@ export interface FallbackConfigOptions {
   openaiApiKey?: string;
   openaiCompatibleApiKey?: string;
   anthropicApiKey?: string;
+  sarvamApiKey?: string;
   ollamaBaseUrl?: string;
   openaiBaseUrl?: string;
+  sarvamBaseUrl?: string;
   maxRetriesPerProvider?: number;
   maxTotalFallbackSwitches?: number;
   onFallback?: (event: FallbackEvent) => void;
@@ -81,11 +90,20 @@ export function createConfiguredFallbackChain(
     options.anthropicApiKey ||
     process.env.ANTHROPIC_API_KEY ||
     process.env.FE_ANTHROPIC_API_KEY;
+  const sarvamKey =
+    options.sarvamApiKey ||
+    process.env.SARVAM_API_KEY ||
+    process.env.FE_SARVAM_API_KEY;
   const ollamaUrl = options.ollamaBaseUrl || process.env.OLLAMA_BASE_URL || "http://localhost:11434/v1";
   const openaiUrl =
     options.openaiBaseUrl ||
     process.env.OPENAI_BASE_URL ||
     process.env.FE_OPENAI_BASE_URL;
+  const sarvamUrl =
+    options.sarvamBaseUrl ||
+    process.env.SARVAM_BASE_URL ||
+    process.env.FE_SARVAM_BASE_URL ||
+    "https://api.sarvam.ai/v2";
 
   const candidates: FallbackCandidate[] = [];
   const addedProviders = new Set<string>();
@@ -100,14 +118,18 @@ export function createConfiguredFallbackChain(
           ? openaiCompatibleKey
           : primaryName === "anthropic"
             ? anthropicKey
-            : undefined;
+            : primaryName === "sarvam"
+              ? sarvamKey
+              : undefined;
 
   const primaryBaseUrl =
     primaryName === "ollama"
       ? ollamaUrl
       : primaryName === "openai-compatible"
         ? openaiUrl
-        : undefined;
+        : primaryName === "sarvam"
+          ? sarvamUrl
+          : undefined;
 
   const primaryProvider = createModelProvider({
     provider: primaryName,
@@ -171,6 +193,18 @@ export function createConfiguredFallbackChain(
           provider: new AnthropicModelProvider({
             apiKey: anthropicKey,
             model: "claude-sonnet-5-5"
+          }),
+          maxRetries: options.maxRetriesPerProvider ?? 1
+        });
+        addedProviders.add(name);
+      }
+    } else if (name === "sarvam") {
+      if (sarvamKey) {
+        candidates.push({
+          provider: new SarvamModelProvider({
+            apiKey: sarvamKey,
+            baseUrl: sarvamUrl,
+            model: "sarvam-105b"
           }),
           maxRetries: options.maxRetriesPerProvider ?? 1
         });

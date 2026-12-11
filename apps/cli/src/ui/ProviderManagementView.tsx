@@ -38,7 +38,8 @@ const PROVIDER_OPTIONS: ProviderOption[] = [
   { id: "gemini", name: "Google Gemini", defaultModel: "gemini-2.5-flash" },
   { id: "openai", name: "OpenAI", defaultModel: "gpt-4o" },
   { id: "ollama", name: "Ollama", defaultModel: "qwen2.5-coder", defaultBaseUrl: "http://localhost:11434/v1" },
-  { id: "openai-compatible", name: "OpenAI-compatible", defaultModel: "deepseek-ai/deepseek-v4.1-flash", defaultBaseUrl: "https://integrate.api.nvidia.com/v1" }
+  { id: "openai-compatible", name: "OpenAI-compatible", defaultModel: "deepseek-ai/deepseek-v4.1-flash", defaultBaseUrl: "https://integrate.api.nvidia.com/v1" },
+  { id: "sarvam", name: "Sarvam AI", defaultModel: "sarvam-105b", defaultBaseUrl: "https://api.sarvam.ai/v2" }
 ];
 
 export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
@@ -276,6 +277,12 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
           { id: "baseUrl", label: "Base URL", value: formBaseUrl, setValue: setFormBaseUrl },
           { id: "apiKey", label: "API Key", value: formApiKey, setValue: setFormApiKey, mask: "*" },
           { id: "model", label: "Model ID", value: formModel, setValue: setFormModel }
+        ];
+      case "sarvam":
+        return [
+          { id: "apiKey", label: "API Key", value: formApiKey, setValue: setFormApiKey, mask: "*" },
+          { id: "model", label: "Model ID", value: formModel, setValue: setFormModel },
+          { id: "baseUrl", label: "Base URL (optional)", value: formBaseUrl, setValue: setFormBaseUrl }
         ];
       default:
         return [

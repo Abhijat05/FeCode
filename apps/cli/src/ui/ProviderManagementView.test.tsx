@@ -43,6 +43,7 @@ describe("ProviderManagementView", () => {
     expect(frame).toContain("OpenAI");
     expect(frame).toContain("Ollama");
     expect(frame).toContain("OpenAI-compatible");
+    expect(frame).toContain("Sarvam AI");
     expect(frame).toContain("Enter to continue");
   });
 
@@ -579,8 +580,8 @@ describe("ProviderManagementView", () => {
     let frame = lastFrame() || "";
     expect(frame).toContain("[ Cancel / Exit to Main ]");
 
-    // Navigate to 4th down arrow (gemini -> openai -> ollama -> openai-compatible -> cancel option)
-    for (let i = 0; i < 4; i++) {
+    // Navigate to 5th down arrow (gemini -> openai -> ollama -> openai-compatible -> sarvam -> cancel option)
+    for (let i = 0; i < 5; i++) {
       stdin.write("\u001B[B");
       await new Promise((r) => setTimeout(r, 30));
     }
@@ -635,7 +636,7 @@ describe("ProviderManagementView", () => {
     stdin.write("n");
     await new Promise((r) => setTimeout(r, 50));
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       stdin.write("\u001B[B");
       await new Promise((r) => setTimeout(r, 30));
     }
