@@ -91,22 +91,10 @@ export const RunHistoryView: React.FC<RunHistoryViewProps> = ({
     currentPage * calculatedPageSize
   );
 
-  useInput((input, key) => {
-    if (
-      key.upArrow ||
-      key.leftArrow ||
-      input === "p" ||
-      input === "P" ||
-      key.pageUp
-    ) {
+  useInput((_input, key) => {
+    if (key.upArrow || key.leftArrow || key.pageUp) {
       setPage((prev) => Math.max(1, prev - 1));
-    } else if (
-      key.downArrow ||
-      key.rightArrow ||
-      input === "n" ||
-      input === "N" ||
-      key.pageDown
-    ) {
+    } else if (key.downArrow || key.rightArrow || key.pageDown) {
       setPage((prev) => Math.min(totalPages, prev + 1));
     }
   });
@@ -168,7 +156,7 @@ export const RunHistoryView: React.FC<RunHistoryViewProps> = ({
           <Text color="yellow">
             Showing {(currentPage - 1) * calculatedPageSize + 1}–
             {Math.min(currentPage * calculatedPageSize, runs.length)} of {runs.length} runs (Page {currentPage} of {totalPages})
-            {"  "}[↑ / ↓ or ← / → or p / n] Navigate pages
+            {"  "}[↑ / ↓ or ← / → or PgUp / PgDn] Navigate pages
           </Text>
         </Box>
       )}

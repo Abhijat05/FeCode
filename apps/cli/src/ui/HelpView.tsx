@@ -75,23 +75,11 @@ export const HelpView: React.FC<HelpViewProps> = ({
   const [page, setPage] = useState(1);
   const currentPage = Math.min(page, totalPages);
 
-  useInput((input, key) => {
+  useInput((_input, key) => {
     if (totalPages > 1) {
-      if (
-        key.upArrow ||
-        key.leftArrow ||
-        input === "p" ||
-        input === "P" ||
-        key.pageUp
-      ) {
+      if (key.upArrow || key.leftArrow || key.pageUp) {
         setPage((prev) => Math.max(1, prev - 1));
-      } else if (
-        key.downArrow ||
-        key.rightArrow ||
-        input === "n" ||
-        input === "N" ||
-        key.pageDown
-      ) {
+      } else if (key.downArrow || key.rightArrow || key.pageDown) {
         setPage((prev) => Math.min(totalPages, prev + 1));
       }
     }

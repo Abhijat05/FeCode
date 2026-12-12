@@ -52,7 +52,7 @@ describe("HelpView", () => {
     expect(frame).toContain("Esc");
   });
 
-  it("allows navigating between pages using arrow keys and p/n input", async () => {
+  it("allows navigating between pages using arrow keys and PageUp/PageDown", async () => {
     const { lastFrame, stdin } = render(<HelpView terminalColumns={80} terminalRows={20} />);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(lastFrame()).toContain("Page 1 of 2");
