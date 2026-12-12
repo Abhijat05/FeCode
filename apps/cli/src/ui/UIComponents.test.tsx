@@ -823,6 +823,32 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("Configure OAuth client");
   });
 
+  it("windows long PlanView step lists to fit terminalRows and scrolls via arrow keys", async () => {
+    const manySteps = Array.from({ length: 18 }, (_, i) => ({
+      stepId: `step-${i + 1}`,
+      order: i + 1,
+      title: `Step title ${i + 1}`,
+      status: i === 0 ? "in_progress" : "pending"
+    }));
+    const { lastFrame, stdin } = render(
+      <PlanView
+        objective="Large plan"
+        status="in_progress"
+        steps={manySteps}
+        terminalRows={20}
+      />
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    let frame = lastFrame() ?? "";
+    expect(frame).toContain("Step title 1");
+    expect(frame).toContain("more step");
+
+    stdin.write("\u001B[B");
+    await new Promise((r) => setTimeout(r, 50));
+    frame = lastFrame() ?? "";
+    expect(frame).toContain("earlier step");
+  });
+
   it("renders ExecutionView streaming state and verification progress", () => {
     const { lastFrame } = render(
       <ExecutionView
@@ -1006,6 +1032,22 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("Lines 2–16 of 25");
     expect(frame).toContain("+line 16");
 
+    unmount();
+  });
+
+  it("caps large affectedTargets lists in ApprovalPrompt with overflow cue", () => {
+    const { lastFrame, unmount } = render(
+      <ApprovalPrompt
+        toolName="edit_file"
+        affectedTargets={Array.from({ length: 8 }, (_, i) => `src/file-${i + 1}.ts`)}
+        onSubmit={() => {}}
+      />
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Files / Resources (8):");
+    expect(frame).toContain("src/file-5.ts");
+    expect(frame).not.toContain("src/file-6.ts");
+    expect(frame).toContain("… and 3 more");
     unmount();
   });
 
@@ -1656,6 +1698,30 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
       );
       const frame = lastFrame() ?? "";
       expect(frame).toContain("Custom formatted telemetry dump");
+    });
+
+    it("caps DiagnosticsView tool and file lists to prevent terminal overflow", () => {
+      const { lastFrame } = render(
+        <DiagnosticsView
+          terminalRows={22}
+          summary={{
+            runId: "run-diag-cap",
+            startedAt: 10000,
+            completedAt: 15000,
+            finalStatus: "completed",
+            tools: Array.from({ length: 12 }, (_, i) => ({
+              toolName: `tool_${i + 1}`,
+              calls: i + 1
+            })),
+            files: {
+              modified: Array.from({ length: 7 }, (_, i) => `file-${i + 1}.ts`)
+            }
+          }}
+        />
+      );
+      const frame = lastFrame() ?? "";
+      expect(frame).toContain("… and 6 more tools");
+      expect(frame).toContain("+3 more");
     });
   });
 

@@ -3847,6 +3847,7 @@ export const App: React.FC<AppProps> = ({
                 onChange={setApprovalInput}
                 onSubmit={handleApprovalSubmit}
                 isScrolled={scrollOffset > 0}
+                terminalRows={terminalRows}
               />
             )}
 
@@ -4054,7 +4055,10 @@ export const App: React.FC<AppProps> = ({
       )}
 
       {activeView === "diagnostics" && (
-        <DiagnosticsView summary={diagnosticsSummary || uiState?.diagnostics} />
+        <DiagnosticsView
+          summary={diagnosticsSummary || uiState?.diagnostics}
+          terminalRows={terminalRows}
+        />
       )}
 
       {activeView === "plan" && (
@@ -4067,6 +4071,7 @@ export const App: React.FC<AppProps> = ({
           completedCount={uiState?.activePlan?.completedStepsCount}
           totalCount={uiState?.activePlan?.totalStepsCount}
           formattedOutput={planFormattedOutput}
+          terminalRows={terminalRows}
         />
       )}
 

@@ -1,5 +1,6 @@
-import React from "react";
-import { Box, Text } from "ink";
+import React, { useState } from "react";
+import { Box, Text, useInput } from "ink";
+import { symbols } from "./symbols.js";
 
 export interface DiagnosticsViewProps {
   summary?: {
@@ -27,13 +28,49 @@ export interface DiagnosticsViewProps {
     lifecycleTransitions?: Array<{ from: string; to: string; reason: string }>;
   };
   formattedOutput?: string;
+  terminalRows?: number;
 }
 
 export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
   summary,
-  formattedOutput
+  formattedOutput,
+  terminalRows
 }) => {
+  const effectiveRows =
+    terminalRows ??
+    (typeof process !== "undefined" && process.stdout?.rows
+      ? process.stdout.rows
+      : 24);
+
+  const formattedLines = formattedOutput ? formattedOutput.split(/\r?\n/) : [];
+  const maxFormattedLines = Math.max(5, effectiveRows - 10);
+  const hasFormattedOverflow =
+    Boolean(formattedOutput) && formattedLines.length > maxFormattedLines;
+  const maxOffset = Math.max(0, formattedLines.length - maxFormattedLines);
+  const [scrollOffset, setScrollOffset] = useState(0);
+  const safeOffset = Math.max(0, Math.min(scrollOffset, maxOffset));
+
+  useInput(
+    (_input, key) => {
+      if (!hasFormattedOverflow) return;
+      const pageStep = Math.max(1, maxFormattedLines - 2);
+      if (key.upArrow || key.leftArrow) {
+        setScrollOffset((prev) => Math.max(0, prev - 1));
+      } else if (key.downArrow || key.rightArrow) {
+        setScrollOffset((prev) => Math.min(maxOffset, prev + 1));
+      } else if (key.pageUp) {
+        setScrollOffset((prev) => Math.max(0, prev - pageStep));
+      } else if (key.pageDown) {
+        setScrollOffset((prev) => Math.min(maxOffset, prev + pageStep));
+      }
+    },
+    { isActive: hasFormattedOverflow }
+  );
+
   if (formattedOutput) {
+    const visibleLines = hasFormattedOverflow
+      ? formattedLines.slice(safeOffset, safeOffset + maxFormattedLines)
+      : formattedLines;
     return (
       <Box
         flexDirection="column"
@@ -42,10 +79,23 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
         paddingX={1}
         marginY={1}
       >
-        <Box marginBottom={0}>
+        <Box marginBottom={0} justifyContent="space-between">
           <Text bold color="magenta">Diagnostics & Debug Info</Text>
+          {hasFormattedOverflow && (
+            <Text color="gray">
+              Lines {safeOffset + 1}–{Math.min(formattedLines.length, safeOffset + maxFormattedLines)} of {formattedLines.length} [↑/↓ to scroll]
+            </Text>
+          )}
         </Box>
-        <Text color="white">{formattedOutput}</Text>
+        {hasFormattedOverflow && safeOffset > 0 && (
+          <Text color="gray" dimColor>▲ {safeOffset} earlier line(s)</Text>
+        )}
+        <Text color="white">{visibleLines.join("\n")}</Text>
+        {hasFormattedOverflow && safeOffset + maxFormattedLines < formattedLines.length && (
+          <Text color="gray" dimColor>
+            ▼ {formattedLines.length - (safeOffset + maxFormattedLines)} more line(s)
+          </Text>
+        )}
       </Box>
     );
   }
@@ -158,37 +208,50 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
         </Box>
       )}
 
-      {summary.tools && summary.tools.length > 0 && (
-        <Box flexDirection="column" marginTop={0}>
-          <Text color="gray">Tool Invocations:</Text>
-          {summary.tools.map((t, idx) => (
-            <Text key={`diag-tool-${idx}`} color="white">
-              {"  "}• {t.toolName} ({t.count || t.calls || 1})
-            </Text>
-          ))}
-        </Box>
-      )}
+      {summary.tools && summary.tools.length > 0 && (() => {
+        const maxToolsVisible = Math.max(3, Math.min(8, effectiveRows - 16));
+        const visibleTools = summary.tools.slice(0, maxToolsVisible);
+        const hiddenTools = summary.tools.length - visibleTools.length;
+        return (
+          <Box flexDirection="column" marginTop={0}>
+            <Text color="gray">Tool Invocations:</Text>
+            {visibleTools.map((t, idx) => (
+              <Text key={`diag-tool-${idx}`} color="white">
+                {"  "}• {t.toolName} ({t.count || t.calls || 1})
+              </Text>
+            ))}
+            {hiddenTools > 0 && (
+              <Text color="gray">
+                {"  "}
+                {symbols.ellipsis} and {hiddenTools} more tool{hiddenTools === 1 ? "" : "s"}
+              </Text>
+            )}
+          </Box>
+        );
+      })()}
 
-      {summary.files && (
-        <Box flexDirection="column" marginTop={0}>
-          <Text color="gray">File Operations:</Text>
-          {summary.files.modified && summary.files.modified.length > 0 && (
+      {summary.files && (() => {
+        const maxFilesVisible = 4;
+        const formatFileGroup = (label: string, files?: string[]) => {
+          if (!files || files.length === 0) return null;
+          const shown = files.slice(0, maxFilesVisible);
+          const extra = files.length - shown.length;
+          return (
             <Text color="white">
-              {"  "}• Modified: {summary.files.modified.join(", ")}
+              {"  "}• {label}: {shown.join(", ")}
+              {extra > 0 ? ` (${symbols.ellipsis} +${extra} more)` : ""}
             </Text>
-          )}
-          {summary.files.created && summary.files.created.length > 0 && (
-            <Text color="white">
-              {"  "}• Created: {summary.files.created.join(", ")}
-            </Text>
-          )}
-          {summary.files.deleted && summary.files.deleted.length > 0 && (
-            <Text color="white">
-              {"  "}• Deleted: {summary.files.deleted.join(", ")}
-            </Text>
-          )}
-        </Box>
-      )}
+          );
+        };
+        return (
+          <Box flexDirection="column" marginTop={0}>
+            <Text color="gray">File Operations:</Text>
+            {formatFileGroup("Modified", summary.files.modified)}
+            {formatFileGroup("Created", summary.files.created)}
+            {formatFileGroup("Deleted", summary.files.deleted)}
+          </Box>
+        );
+      })()}
     </Box>
   );
 };

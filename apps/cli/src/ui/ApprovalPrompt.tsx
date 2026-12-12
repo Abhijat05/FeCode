@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Box, Text, useInput } from "ink";
 import { getToolBadgeInfo } from "./toolBadgingUtils.js";
+import { symbols } from "./symbols.js";
 
 export interface ChangeReviewItem {
   path: string;
@@ -43,6 +44,7 @@ export interface ApprovalPromptProps {
   onSubmit: (val: string) => void;
   defaultIndex?: number;
   isScrolled?: boolean;
+  terminalRows?: number;
 }
 
 export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
@@ -66,10 +68,18 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
   onChange: _onChange,
   onSubmit,
   defaultIndex,
-  isScrolled = false
+  isScrolled = false,
+  terminalRows
 }) => {
   const [selectedIndex, setSelectedIndex] = useState<number>(defaultIndex ?? 1);
   const [diffOffset, setDiffOffset] = useState<number>(0);
+
+  const effectiveRows =
+    terminalRows ??
+    (typeof process !== "undefined" && process.stdout?.rows
+      ? process.stdout.rows
+      : 24);
+  const maxVisibleTargets = 5;
 
   const primaryDiff =
     changeReview?.files?.find((f) => f.diff)?.diff || diff || "";
@@ -77,7 +87,10 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
     () => (primaryDiff ? primaryDiff.split(/\r?\n/) : []),
     [primaryDiff]
   );
-  const maxDiffVisible = 15;
+  const maxDiffVisible =
+    terminalRows !== undefined
+      ? Math.max(4, Math.min(15, effectiveRows - 14))
+      : 15;
   const maxDiffOffset = Math.max(0, diffLines.length - maxDiffVisible);
 
   useInput(
@@ -300,12 +313,18 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
 
       {affectedTargets.length > 0 && (
         <Box flexDirection="column" marginTop={0}>
-          <Text color="gray">Files / Resources:</Text>
-          {affectedTargets.map((t, i) => (
+          <Text color="gray">Files / Resources ({affectedTargets.length}):</Text>
+          {affectedTargets.slice(0, maxVisibleTargets).map((t, i) => (
             <Text key={`target-${i}`} color="cyan">
               {"  "}• {t}
             </Text>
           ))}
+          {affectedTargets.length > maxVisibleTargets && (
+            <Text color="gray">
+              {"  "}
+              {symbols.ellipsis} and {affectedTargets.length - maxVisibleTargets} more
+            </Text>
+          )}
         </Box>
       )}
 
