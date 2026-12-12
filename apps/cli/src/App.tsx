@@ -2222,7 +2222,7 @@ export const App: React.FC<AppProps> = ({
               {
                 id: `cmd-${Date.now()}`,
                 prompt: trimmed,
-                response: "No profile to display.\n",
+                response: "No profile to display. Run '/provider add' to configure a provider.\n",
                 status: "error"
               }
             ]);

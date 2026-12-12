@@ -288,7 +288,7 @@ describe("FeCode V1 Release Candidate Acceptance Scenarios", () => {
     await delay(50);
 
     const frame = lastFrame() || "";
-    expect(frame).toContain("PLAN EXECUTION BLOCKED");
+    expect(frame).toContain("Plan execution blocked");
     expect(frame).toContain("Cancel (Default)");
   });
 
@@ -330,7 +330,7 @@ describe("FeCode V1 Release Candidate Acceptance Scenarios", () => {
     await typeAndSubmit(stdin, "Trigger recovery");
     await delay(50);
 
-    expect(lastFrame()).toContain("PLAN EXECUTION BLOCKED");
+    expect(lastFrame()).toContain("Plan execution blocked");
   });
 
   // RC Scenario 8: Replan Modal
@@ -363,7 +363,7 @@ describe("FeCode V1 Release Candidate Acceptance Scenarios", () => {
     await delay(100);
 
     const frame = lastFrame() || "";
-    expect(frame).toContain("REPLAN");
+    expect(frame).toContain("Replan required");
   });
 
   // RC Scenario 9: Resume Flow

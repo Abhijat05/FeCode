@@ -15,6 +15,9 @@ describe("HelpView", () => {
     expect(frame).toContain("/help");
     expect(frame).toContain("/plan");
     expect(frame).toContain("/runs");
+    expect(frame).toContain("/provider");
+    expect(frame).toContain("/mcp");
+    expect(frame).toContain("/delete-session");
     expect(frame).toContain("/exit");
     expect(frame).toContain("Ctrl+C");
     expect(frame).toContain("Esc");

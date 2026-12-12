@@ -1079,7 +1079,7 @@ describe("Phase 5AD: Modular UI Components", () => {
       />
     );
     const frame = lastFrame();
-    expect(frame).toContain("⚠ PLAN EXECUTION BLOCKED");
+    expect(frame).toContain("⚠ Plan execution blocked");
     expect(frame).toContain("Plan: plan-blocked-99");
     expect(frame).toContain("Step: 2/4");
     expect(frame).toContain("Lint error on line 42");
@@ -1124,7 +1124,7 @@ describe("Phase 5AD: Modular UI Components", () => {
       />
     );
     const frame = lastFrame();
-    expect(frame).toContain("REPLAN REQUIRED");
+    expect(frame).toContain("Replan required");
     expect(frame).toContain("Original: plan-orig-1");
     expect(frame).toContain("New: plan-new-2");
     expect(frame).toContain("Workspace changed externally");

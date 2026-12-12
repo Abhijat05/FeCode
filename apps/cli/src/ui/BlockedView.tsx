@@ -33,7 +33,7 @@ export const BlockedView: React.FC<BlockedViewProps> = ({
     >
       <Box marginBottom={0}>
         <Text bold color="red">
-          ⚠ PLAN EXECUTION BLOCKED
+          ⚠ Plan execution blocked
         </Text>
       </Box>
 

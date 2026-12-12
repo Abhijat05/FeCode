@@ -3123,14 +3123,15 @@ describe("CLI App Component", () => {
       await delay(200);
 
       let frame = lastFrame() ?? "";
-      expect(frame).toContain("⚠ PLAN EXECUTION BLOCKED");
+      expect(frame).toContain("⚠ Plan execution blocked");
+      expect(frame).toContain("What action would you like to take?");
 
       // Press Ctrl+C while blocked modal is active
       stdin.write("\x03");
       await delay(200);
 
       frame = lastFrame() ?? "";
-      expect(frame).not.toContain("⚠ PLAN EXECUTION BLOCKED");
+      expect(frame).not.toContain("What action would you like to take?");
       expect(frame).toContain("✓ Plan cancelled");
       expect(exited).toBe(false);
     });

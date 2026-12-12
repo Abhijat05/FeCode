@@ -26,7 +26,10 @@ export const HelpView: React.FC<HelpViewProps> = ({
     { cmd: "/tasks", desc: "List session task summaries" },
     { cmd: "/task <num>", desc: "View task details by index" },
     { cmd: "/sessions", desc: "List past sessions" },
+    { cmd: "/delete-session", desc: "Delete a saved CLI session by ID" },
     { cmd: "/git", desc: "Inspect git repository status and branch" },
+    { cmd: "/provider", desc: "Manage AI providers and credentials" },
+    { cmd: "/mcp", desc: "List configured MCP servers and status" },
     { cmd: "/checkpoints", desc: "List available rollback checkpoints" },
     { cmd: "/checkpoint", desc: "Create a new manual checkpoint" },
     { cmd: "/recover", desc: "Inspect or initiate checkpoint recovery" },
@@ -62,11 +65,11 @@ export const HelpView: React.FC<HelpViewProps> = ({
   // When stdoutRows < 24 OR isNarrow, paginate commands so height stays strictly <= 13 lines!
   const needsPagination = stdoutRows < 24 || isNarrow;
 
-  // In 2-column mode: pageSize is 10 commands (5 rows of 2).
-  // In 1-column mode: pageSize is 5-6 commands (5-6 rows of 1).
+  // In 2-column mode: pageSize is 12 commands (6 rows of 2).
+  // In 1-column mode: pageSize is 4-6 commands (4-6 rows of 1).
   const pageSize = isNarrow
     ? Math.max(4, Math.min(6, Math.floor(stdoutRows - 12)))
-    : 10;
+    : 12;
 
   const totalPages = needsPagination
     ? Math.max(1, Math.ceil(commands.length / pageSize))
@@ -92,8 +95,8 @@ export const HelpView: React.FC<HelpViewProps> = ({
   // Column widths for 2-column mode:
   const colWidth = Math.floor((cols - 4) / 2);
   const maxCmdDescLen = isNarrow
-    ? Math.max(15, cols - 20)
-    : Math.max(12, colWidth - 15);
+    ? Math.max(15, cols - 22)
+    : Math.max(12, colWidth - 17);
   const maxScDescLen = isNarrow
     ? Math.max(15, cols - 16)
     : Math.max(10, colWidth - 11);
@@ -102,8 +105,8 @@ export const HelpView: React.FC<HelpViewProps> = ({
   const col1 = pagedCommands.slice(0, half);
   const col2 = pagedCommands.slice(half);
 
-  // For very compact viewports (stdoutRows < 18), show shortcuts in a single-line footer
-  const compactShortcuts = stdoutRows < 18;
+  // For compact or standard <=24-row viewports, keep shortcuts single-line so all commands fit cleanly
+  const compactShortcuts = stdoutRows <= 24;
 
   return (
     <Box
@@ -127,7 +130,7 @@ export const HelpView: React.FC<HelpViewProps> = ({
         <Box flexDirection="column">
           {pagedCommands.map((c, i) => (
             <Box key={`cmd-narrow-${i}`}>
-              <Box width={14} flexShrink={0}>
+              <Box width={16} flexShrink={0}>
                 <Text bold color="white">{c.cmd}</Text>
               </Box>
               <Text color="gray">{truncateText(c.desc, maxCmdDescLen)}</Text>
@@ -142,14 +145,14 @@ export const HelpView: React.FC<HelpViewProps> = ({
             return (
               <Box key={`cmd-row-${i}`} justifyContent="space-between">
                 <Box width="49%">
-                  <Box width={14} flexShrink={0}>
+                  <Box width={16} flexShrink={0}>
                     <Text bold color="white">{c.cmd}</Text>
                   </Box>
                   <Text color="gray">{truncateText(c.desc, maxCmdDescLen)}</Text>
                 </Box>
                 {c2 ? (
                   <Box width="49%">
-                    <Box width={14} flexShrink={0}>
+                    <Box width={16} flexShrink={0}>
                       <Text bold color="white">{c2.cmd}</Text>
                     </Box>
                     <Text color="gray">{truncateText(c2.desc, maxCmdDescLen)}</Text>

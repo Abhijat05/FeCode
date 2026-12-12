@@ -109,7 +109,9 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
         paddingX={1}
         marginY={1}
       >
-        <Text color="gray">No diagnostic information available for current run.</Text>
+        <Text color="gray">
+          No diagnostic information available for current run. Submit a task or run /runs to inspect past runs.
+        </Text>
       </Box>
     );
   }

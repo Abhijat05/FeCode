@@ -54,7 +54,7 @@ export const ReplanView: React.FC<ReplanViewProps> = ({
     >
       <Box marginBottom={0}>
         <Text bold color="yellow">
-          REPLAN REQUIRED
+          Replan required
         </Text>
       </Box>
 
