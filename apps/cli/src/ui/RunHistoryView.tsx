@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Box, Text, useInput } from "ink";
+import { truncateText } from "./AppShell.js";
 
 export interface HistoricalRunItem {
   runId: string;
@@ -16,6 +17,7 @@ export interface RunHistoryViewProps {
   projectId?: string;
   isAll?: boolean;
   terminalRows?: number;
+  terminalColumns?: number;
   pageSize?: number;
 }
 
@@ -25,6 +27,7 @@ export const RunHistoryView: React.FC<RunHistoryViewProps> = ({
   projectId,
   isAll = false,
   terminalRows,
+  terminalColumns,
   pageSize
 }) => {
   if (formattedOutput) {
@@ -80,6 +83,12 @@ export const RunHistoryView: React.FC<RunHistoryViewProps> = ({
       ? process.stdout.rows
       : 24);
 
+  const stdoutCols =
+    terminalColumns ??
+    (typeof process !== "undefined" && process.stdout?.columns
+      ? process.stdout.columns
+      : 80);
+
   const calculatedPageSize =
     pageSize ?? Math.max(4, Math.min(10, Math.floor(stdoutRows - 12)));
 
@@ -123,31 +132,48 @@ export const RunHistoryView: React.FC<RunHistoryViewProps> = ({
         </Box>
       ) : (
         <Box flexDirection="column" marginTop={0}>
-          <Box justifyContent="space-between" marginBottom={0}>
-            <Box width="15%">
+          <Box marginBottom={0}>
+            <Box width={11} flexShrink={0}>
               <Text bold color="gray">STATUS</Text>
             </Box>
-            <Box width="70%">
+            <Box flexGrow={1} flexShrink={1} marginRight={1}>
               <Text bold color="gray">REQUEST / TASK</Text>
             </Box>
-            <Box width="15%">
+            <Box width={8} flexShrink={0}>
               <Text bold color="gray">TIME</Text>
             </Box>
           </Box>
-          {pagedRuns.map((r, idx) => (
-            <Box key={`run-${r.runId || idx}`} justifyContent="space-between">
-              <Box width="15%">{getStatusDisplay(r.status)}</Box>
-              <Box width="70%">
-                <Text color="gray" dimColor>{r.runId.substring(0, 16)} </Text>
-                <Text color="white">
-                  {(r.userRequestSummary || "Untitled task").substring(0, 60)}
-                </Text>
+          {pagedRuns.map((r, idx) => {
+            const rawSummary = r.userRequestSummary || "Untitled task";
+            const availableForSummary = Math.max(
+              16,
+              stdoutCols - 4 - 11 - 8 - 1 - r.runId.length - 1
+            );
+            const displaySummary = truncateText(
+              rawSummary,
+              Math.min(60, availableForSummary)
+            );
+            return (
+              <Box key={`run-${r.runId || idx}`}>
+                <Box width={11} flexShrink={0}>
+                  {getStatusDisplay(r.status)}
+                </Box>
+                <Box flexGrow={1} flexShrink={1} marginRight={1}>
+                  <Box flexShrink={0}>
+                    <Text color="gray" dimColor>{r.runId} </Text>
+                  </Box>
+                  <Box flexShrink={1}>
+                    <Text color="white" wrap="truncate-end">
+                      {displaySummary}
+                    </Text>
+                  </Box>
+                </Box>
+                <Box width={8} flexShrink={0}>
+                  <Text color="gray">{formatDuration(r.durationMs)}</Text>
+                </Box>
               </Box>
-              <Box width="15%">
-                <Text color="gray">{formatDuration(r.durationMs)}</Text>
-              </Box>
-            </Box>
-          ))}
+            );
+          })}
         </Box>
       )}
 

@@ -4035,6 +4035,7 @@ export const App: React.FC<AppProps> = ({
           projectId={currentProjectId}
           isAll={runsIsAll}
           terminalRows={terminalRows}
+          terminalColumns={process.stdout?.columns || 80}
           runs={
             historicalRuns.length > 0
               ? historicalRuns

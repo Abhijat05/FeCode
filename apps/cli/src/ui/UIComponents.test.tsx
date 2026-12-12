@@ -1172,6 +1172,25 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("✗ FAILED");
   });
 
+  it("renders full 18+ character runId values without truncation so /run and /resume work", () => {
+    const fullId = "run-mj1abc2d-9x7y5";
+    const { lastFrame } = render(
+      <RunHistoryView
+        terminalColumns={80}
+        runs={[
+          {
+            runId: fullId,
+            status: "failed",
+            userRequestSummary: "Long request description that should truncate cleanly after showing the full run identifier",
+            durationMs: 25000
+          }
+        ]}
+      />
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain(fullId);
+  });
+
   it("renders RunHistoryView with project scope and empty state for empty runs", () => {
     const { lastFrame } = render(
       <RunHistoryView runs={[]} projectId="proj-custom-99" />
