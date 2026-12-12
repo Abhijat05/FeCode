@@ -1,6 +1,7 @@
 import React from "react";
 import { Box, Text } from "ink";
 import { formatCwd } from "./pathUtils.js";
+import { symbols } from "./symbols.js";
 
 export interface WorkspaceStatusProps {
   cwd?: string;
@@ -127,40 +128,30 @@ export const WorkspaceStatus: React.FC<WorkspaceStatusProps> = ({
         </Box>
       )}
 
-      {modifiedFiles.length > 0 && (
-        <Box flexDirection="column" marginTop={0}>
-          <Text color="gray">Modified ({modifiedFiles.length}):</Text>
-          {modifiedFiles.slice(0, 4).map((f, i) => (
-            <Text key={`mod-${i}`} color="yellow">
-              {"  "}M {f}
+      {[
+        { label: "Modified", files: modifiedFiles, keyPrefix: "mod", symbol: "M", color: "yellow" as const },
+        { label: "Staged", files: stagedFiles, keyPrefix: "stg", symbol: "A", color: "green" as const },
+        { label: "Untracked", files: untrackedFiles, keyPrefix: "unt", symbol: "?", color: "gray" as const }
+      ].map((section) =>
+        section.files.length > 0 ? (
+          <Box key={section.keyPrefix} flexDirection="column" marginTop={0}>
+            <Text color="gray">
+              {section.label} ({section.files.length}):
             </Text>
-          ))}
-          {modifiedFiles.length > 4 && (
-            <Text color="gray">  ... and {modifiedFiles.length - 4} more</Text>
-          )}
-        </Box>
-      )}
-
-      {stagedFiles.length > 0 && (
-        <Box flexDirection="column" marginTop={0}>
-          <Text color="gray">Staged ({stagedFiles.length}):</Text>
-          {stagedFiles.slice(0, 4).map((f, i) => (
-            <Text key={`stg-${i}`} color="green">
-              {"  "}A {f}
-            </Text>
-          ))}
-        </Box>
-      )}
-
-      {untrackedFiles.length > 0 && (
-        <Box flexDirection="column" marginTop={0}>
-          <Text color="gray">Untracked ({untrackedFiles.length}):</Text>
-          {untrackedFiles.slice(0, 4).map((f, i) => (
-            <Text key={`unt-${i}`} color="gray">
-              {"  "}? {f}
-            </Text>
-          ))}
-        </Box>
+            {section.files.slice(0, 4).map((f, i) => (
+              <Text key={`${section.keyPrefix}-${i}`} color={section.color}>
+                {"  "}
+                {section.symbol} {f}
+              </Text>
+            ))}
+            {section.files.length > 4 && (
+              <Text color="gray">
+                {"  "}
+                {symbols.ellipsis} and {section.files.length - 4} more
+              </Text>
+            )}
+          </Box>
+        ) : null
       )}
     </Box>
   );

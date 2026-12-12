@@ -1271,6 +1271,25 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("src/ui/Header.tsx");
   });
 
+  it("displays overflow cues when modified, staged, or untracked file lists exceed 4 items", () => {
+    const makeFiles = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, i) => `${prefix}-${i + 1}.ts`);
+    const { lastFrame } = render(
+      <WorkspaceStatus
+        cwd="/workspace/fecode"
+        branch="main"
+        isClean={false}
+        modifiedFiles={makeFiles("mod", 6)}
+        stagedFiles={makeFiles("stg", 5)}
+        untrackedFiles={makeFiles("unt", 7)}
+      />
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("… and 2 more");
+    expect(frame).toContain("… and 1 more");
+    expect(frame).toContain("… and 3 more");
+  });
+
   describe("formatCwd Path Collapsing", () => {
     it("collapses home directory to tilde prefix", () => {
       const home = process.env.HOME || process.env.USERPROFILE || "";
