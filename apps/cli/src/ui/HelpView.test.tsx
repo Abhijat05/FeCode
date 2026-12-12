@@ -40,6 +40,9 @@ describe("HelpView", () => {
     expect(lineCount).toBeLessThanOrEqual(14);
     expect(frame).toContain("Page 1 of");
     expect(frame).toContain("/help");
+    expect(frame).toContain("[d]");
+    expect(frame).toContain("[?]");
+    expect(frame).toContain("Esc");
   });
 
   it("renders compact single-line shortcuts footer when terminal height is < 18 rows", () => {

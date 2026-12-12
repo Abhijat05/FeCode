@@ -739,4 +739,35 @@ describe("ProviderManagementView", () => {
     frame = lastFrame() || "";
     expect(frame).toContain("> [ Custom Model ID... ]");
   });
+
+  it("adapts saved profile columns cleanly on narrow terminals without dropping active badge", async () => {
+    await profileStore.saveProfile({
+      providerId: "openai",
+      displayName: "Very Long OpenAI Display Name",
+      model: "gpt-4o-very-long-model-variant",
+      apiKey: "sk-test"
+    });
+
+    const { lastFrame } = render(
+      <ProviderManagementView
+        initialMode="list"
+        profileStore={profileStore}
+        credentialStore={credentialStore}
+        onClose={() => {}}
+        terminalColumns={50}
+      />
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("* [ACTIVE]");
+    expect(frame).not.toContain("Very Long OpenAI Display Name");
+    expect(frame).not.toContain("gpt-4o-very-long-model-variant");
+    const activeRow = frame
+      .split("\n")
+      .find((line) => line.includes("* [ACTIVE]"));
+    expect(activeRow).toBeDefined();
+    const rowContent = (activeRow ?? "").replace(/│/g, "").trim();
+    expect(rowContent.length).toBeLessThanOrEqual(44);
+  });
 });

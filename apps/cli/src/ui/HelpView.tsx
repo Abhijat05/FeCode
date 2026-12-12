@@ -166,26 +166,17 @@ export const HelpView: React.FC<HelpViewProps> = ({
       <Box marginTop={0} marginBottom={0}>
         <Text bold color="yellow">Keyboard Shortcuts:</Text>
       </Box>
-      {compactShortcuts ? (
+      {compactShortcuts || isNarrow ? (
         <Box>
-          <Text color="gray">
+          <Text color="gray" wrap="wrap">
             <Text bold color="yellow">Ctrl+C</Text> exit ·{" "}
             <Text bold color="yellow">[p]</Text> plan ·{" "}
             <Text bold color="yellow">[r]</Text> runs ·{" "}
-            <Text bold color="yellow">[d] </Text> debug ·{" "}
+            <Text bold color="yellow">[d]</Text> diagnostics ·{" "}
             <Text bold color="yellow">[?]</Text> help ·{" "}
             <Text bold color="yellow">Esc</Text> main
           </Text>
         </Box>
-      ) : isNarrow ? (
-        shortcuts.slice(0, 3).map((s, i) => (
-          <Box key={`sc-narrow-${i}`}>
-            <Box width={10} flexShrink={0}>
-              <Text bold color="yellow">{s.key}</Text>
-            </Box>
-            <Text color="gray">{truncateText(s.desc, maxScDescLen)}</Text>
-          </Box>
-        ))
       ) : (
         <Box flexDirection="column">
           {[0, 1, 2].map((rowIdx) => {

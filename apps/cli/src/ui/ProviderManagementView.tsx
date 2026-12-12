@@ -15,6 +15,7 @@ import {
   sanitizeBaseUrl
 } from "@fecode/agent";
 import { EnhancedTextInput } from "./EnhancedTextInput.js";
+import { truncateText } from "./AppShell.js";
 
 export interface ProviderManagementViewProps {
   initialMode?: "onboarding" | "list" | "add" | "edit" | "show" | "test" | "confirm-delete";
@@ -49,9 +50,14 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
   credentialStore: _credentialStore,
   onActivateProfile,
   onClose,
-  terminalColumns: _terminalColumns = 80,
+  terminalColumns,
   terminalRows
 }) => {
+  const effectiveTerminalColumns =
+    terminalColumns ??
+    (typeof process !== "undefined" && process.stdout?.columns
+      ? process.stdout.columns
+      : 80);
   const effectiveTerminalRows =
     terminalRows ??
     (typeof process !== "undefined" && process.stdout?.rows
@@ -1128,23 +1134,32 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
           {profiles.map((p, idx) => {
             const isSelected = idx === selectedListIndex;
             const isActive = p.id === activeProfileId;
+            const innerWidth = Math.max(30, effectiveTerminalColumns - 6);
+            const nameColWidth = Math.min(20, Math.max(10, Math.floor((innerWidth - 14) * 0.4)));
+            const modelColWidth = Math.min(30, Math.max(12, innerWidth - 14 - nameColWidth));
             return (
               <Box key={p.id}>
-                <Text color={isSelected ? "cyan" : "gray"} bold={isSelected}>
-                  {isSelected ? "> " : "  "}
-                </Text>
-                <Box width={20}>
-                  <Text color={isSelected ? "white" : "gray"} bold={isSelected}>
-                    {p.displayName}
+                <Box flexShrink={0}>
+                  <Text color={isSelected ? "cyan" : "gray"} bold={isSelected}>
+                    {isSelected ? "> " : "  "}
                   </Text>
                 </Box>
-                <Box width={30}>
-                  <Text color="white">{p.model}</Text>
+                <Box width={nameColWidth} flexShrink={0}>
+                  <Text color={isSelected ? "white" : "gray"} bold={isSelected}>
+                    {truncateText(p.displayName, nameColWidth - 1)}
+                  </Text>
+                </Box>
+                <Box width={modelColWidth} flexShrink={1}>
+                  <Text color="white">
+                    {truncateText(p.model, modelColWidth - 1)}
+                  </Text>
                 </Box>
                 {isActive && (
-                  <Text color="green" bold>
-                    * [ACTIVE]
-                  </Text>
+                  <Box flexShrink={0}>
+                    <Text color="green" bold>
+                      * [ACTIVE]
+                    </Text>
+                  </Box>
                 )}
               </Box>
             );
