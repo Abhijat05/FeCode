@@ -436,6 +436,22 @@ describe("ThinkingIndicator", () => {
     const { lastFrame } = render(<ThinkingIndicator isActive={false} />);
     expect(lastFrame()).toBe("");
   });
+
+  it("renders static glyph without spinner animation when FE_REDUCED_MOTION is enabled", () => {
+    const prev = process.env.FE_REDUCED_MOTION;
+    process.env.FE_REDUCED_MOTION = "1";
+    try {
+      const { lastFrame, unmount } = render(
+        <ThinkingIndicator isActive={true} label="Thinking" />
+      );
+      const frame = lastFrame() ?? "";
+      expect(frame).toContain("● Thinking");
+      unmount();
+    } finally {
+      if (prev === undefined) delete process.env.FE_REDUCED_MOTION;
+      else process.env.FE_REDUCED_MOTION = prev;
+    }
+  });
 });
 
 describe("Phase 5AD: Modular UI Components", () => {

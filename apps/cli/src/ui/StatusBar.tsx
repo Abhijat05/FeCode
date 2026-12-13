@@ -2,6 +2,7 @@ import React from "react";
 import { Box, Text, useStdout } from "ink";
 import { getTerminalLayout, truncateText } from "./AppShell.js";
 import { useGlobalSpinner } from "./spinnerUtils.js";
+import { symbols } from "./symbols.js";
 import { formatTokenTelemetry } from "./telemetryUtils.js";
 
 export interface TokenTelemetryProps {
@@ -66,7 +67,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
     (isGenerating || ACTIVE_STATUSES.has(status.toLowerCase()));
 
   const spinnerGlyph = useGlobalSpinner(isAnimating);
-  const spinner = isAnimating && spinnerGlyph ? `${spinnerGlyph} ` : isAnimating ? "⠋ " : "";
+  const spinner = isAnimating && spinnerGlyph ? `${spinnerGlyph} ` : isAnimating ? `${symbols.dot} ` : "";
 
   const renderStatusText = () => {
     if (exitPending) {

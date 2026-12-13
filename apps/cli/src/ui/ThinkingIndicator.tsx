@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Box, Text } from "ink";
-import { useGlobalSpinner } from "./spinnerUtils.js";
+import { useGlobalSpinner, isReducedMotionPreferred } from "./spinnerUtils.js";
+import { symbols } from "./symbols.js";
 
 export interface ThinkingIndicatorProps {
   isActive: boolean;
@@ -18,11 +19,12 @@ export const ThinkingIndicator: React.FC<ThinkingIndicatorProps> = ({
   tokenCount
 }) => {
   const isAnimating = isActive && !isScrolled;
+  const reducedMotion = isReducedMotionPreferred();
   const spinnerGlyph = useGlobalSpinner(isAnimating);
   const [internalElapsedMs, setInternalElapsedMs] = useState(0);
 
   useEffect(() => {
-    if (!isAnimating || elapsedMs !== undefined) {
+    if (!isAnimating || elapsedMs !== undefined || reducedMotion) {
       if (!isAnimating) setInternalElapsedMs(0);
       return;
     }
@@ -31,7 +33,7 @@ export const ThinkingIndicator: React.FC<ThinkingIndicatorProps> = ({
       setInternalElapsedMs(Date.now() - start);
     }, 1000);
     return () => clearInterval(timer);
-  }, [isAnimating, elapsedMs]);
+  }, [isAnimating, elapsedMs, reducedMotion]);
 
   if (!isAnimating) return null;
 
@@ -44,7 +46,7 @@ export const ThinkingIndicator: React.FC<ThinkingIndicatorProps> = ({
 
   return (
     <Box height={1}>
-      <Text color="cyan">{spinnerGlyph || "⠋"} </Text>
+      <Text color="cyan">{spinnerGlyph || symbols.dot} </Text>
       <Text color="cyan" wrap="truncate-end">
         {label}{metricsSuffix}
       </Text>
