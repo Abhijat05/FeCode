@@ -1,6 +1,6 @@
 import React from "react";
 import { Box, Text } from "ink";
-import { EnhancedTextInput } from "./EnhancedTextInput.js";
+import { ModalChoicePrompt } from "./ModalChoicePrompt.js";
 
 export interface ReplanViewProps {
   originalPlanId?: string;
@@ -124,24 +124,19 @@ export const ReplanView: React.FC<ReplanViewProps> = ({
         </Box>
       )}
 
-      <Box marginTop={1} flexDirection="column">
-        <Text color="gray">
-          (Note: Creating a replacement plan does NOT automatically execute it.)
-        </Text>
-        <Text color="yellow">Create this replacement plan? [y/N]</Text>
-      </Box>
-
-      <Box marginTop={0}>
-        <Text color="yellow" bold>
-          Choice [N]:{" "}
-        </Text>
-        <EnhancedTextInput
-          value={value}
-          onChange={onChange}
-          onSubmit={onSubmit}
-          placeholder="n"
-        />
-      </Box>
+      <ModalChoicePrompt
+        note="(Note: Creating a replacement plan does NOT automatically execute it.)"
+        prompt="Create this replacement plan? [y/N]"
+        options={[
+          { key: "y", label: "Yes", color: "green" },
+          { key: "n", label: "No (Default)", color: "red" }
+        ]}
+        defaultKey="n"
+        choiceLabel="Choice [N]:"
+        value={value}
+        onChange={onChange}
+        onSubmit={onSubmit}
+      />
     </Box>
   );
 };

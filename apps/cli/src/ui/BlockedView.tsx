@@ -1,6 +1,6 @@
 import React from "react";
 import { Box, Text } from "ink";
-import { EnhancedTextInput } from "./EnhancedTextInput.js";
+import { ModalChoicePrompt } from "./ModalChoicePrompt.js";
 
 export interface BlockedViewProps {
   planId?: string;
@@ -69,52 +69,26 @@ export const BlockedView: React.FC<BlockedViewProps> = ({
         </Box>
       )}
 
-      <Box marginTop={1} flexDirection="column">
-        <Text color="gray">What action would you like to take?</Text>
-        {isReconciliation ? (
-          <Box flexDirection="row" marginY={0}>
-            <Text bold color="yellow">
-              [r]
-            </Text>
-            <Text color="white"> Recover from checkpoint  </Text>
-            <Text bold color="cyan">
-              [p]
-            </Text>
-            <Text color="white"> Replan  </Text>
-            <Text bold color="gray">
-              [x]
-            </Text>
-            <Text color="white"> Cancel (Default)</Text>
-          </Box>
-        ) : (
-          <Box flexDirection="row" marginY={0}>
-            <Text bold color="green">
-              [c]
-            </Text>
-            <Text color="white"> Continue  </Text>
-            <Text bold color="cyan">
-              [r]
-            </Text>
-            <Text color="white"> Replan  </Text>
-            <Text bold color="gray">
-              [x]
-            </Text>
-            <Text color="white"> Cancel (Default)</Text>
-          </Box>
-        )}
-      </Box>
-
-      <Box marginTop={0}>
-        <Text color="yellow" bold>
-          Choice [x]:{" "}
-        </Text>
-        <EnhancedTextInput
-          value={value}
-          onChange={onChange}
-          onSubmit={onSubmit}
-          placeholder="x"
-        />
-      </Box>
+      <ModalChoicePrompt
+        prompt="What action would you like to take?"
+        options={
+          isReconciliation
+            ? [
+                { key: "r", label: "Recover from checkpoint", color: "yellow" },
+                { key: "p", label: "Replan", color: "cyan" },
+                { key: "x", label: "Cancel (Default)", color: "gray" }
+              ]
+            : [
+                { key: "c", label: "Continue", color: "green" },
+                { key: "r", label: "Replan", color: "cyan" },
+                { key: "x", label: "Cancel (Default)", color: "gray" }
+              ]
+        }
+        defaultKey="x"
+        value={value}
+        onChange={onChange}
+        onSubmit={onSubmit}
+      />
     </Box>
   );
 };

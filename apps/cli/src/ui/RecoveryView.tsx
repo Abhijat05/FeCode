@@ -1,6 +1,6 @@
 import React from "react";
 import { Box, Text } from "ink";
-import { EnhancedTextInput } from "./EnhancedTextInput.js";
+import { ModalChoicePrompt } from "./ModalChoicePrompt.js";
 
 export interface RecoveryStepItem {
   title: string;
@@ -123,44 +123,38 @@ export const RecoveryView: React.FC<RecoveryViewProps> = ({
 
       {/* Initial Recovery Approval Prompt */}
       {!isAwaitingContinuation && outcome?.toUpperCase() !== "STILL_BLOCKED" && (
-        <Box flexDirection="column" marginTop={1}>
-          <Text color="yellow">
-            Proceed with recovery? [y/N]
-          </Text>
-          <Box marginTop={0}>
-            <Text color="yellow" bold>
-              Choice [N]:{" "}
-            </Text>
-            <EnhancedTextInput
-              value={value}
-              onChange={onChange}
-              onSubmit={onSubmit}
-              placeholder="n"
-            />
-          </Box>
-        </Box>
+        <ModalChoicePrompt
+          prompt="Proceed with recovery? [y/N]"
+          options={[
+            { key: "y", label: "Yes", color: "green" },
+            { key: "n", label: "No (Default)", color: "red" }
+          ]}
+          defaultKey="n"
+          choiceLabel="Choice [N]:"
+          value={value}
+          onChange={onChange}
+          onSubmit={onSubmit}
+        />
       )}
 
       {/* Continuation Prompt */}
       {isAwaitingContinuation && (
-        <Box flexDirection="column" marginTop={1}>
-          <Text color="yellow">
-            {remainingStepsCount !== undefined && remainingStepsCount > 0
+        <ModalChoicePrompt
+          prompt={
+            remainingStepsCount !== undefined && remainingStepsCount > 0
               ? `Continue remaining ${remainingStepsCount} plan step(s)? [y/N]`
-              : "Continue remaining plan steps? [y/N]"}
-          </Text>
-          <Box marginTop={0}>
-            <Text color="yellow" bold>
-              Choice [N]:{" "}
-            </Text>
-            <EnhancedTextInput
-              value={value}
-              onChange={onChange}
-              onSubmit={onSubmit}
-              placeholder="n"
-            />
-          </Box>
-        </Box>
+              : "Continue remaining plan steps? [y/N]"
+          }
+          options={[
+            { key: "y", label: "Yes", color: "green" },
+            { key: "n", label: "No (Default)", color: "red" }
+          ]}
+          defaultKey="n"
+          choiceLabel="Choice [N]:"
+          value={value}
+          onChange={onChange}
+          onSubmit={onSubmit}
+        />
       )}
 
       {/* Still Blocked Prompt */}
@@ -179,31 +173,17 @@ export const RecoveryView: React.FC<RecoveryViewProps> = ({
               ))}
             </Box>
           )}
-          <Box flexDirection="row" marginTop={0}>
-            <Text bold color="cyan">
-              [r]
-            </Text>
-            <Text color="white"> Replan  </Text>
-            <Text bold color="green">
-              [c]
-            </Text>
-            <Text color="white"> Re-check  </Text>
-            <Text bold color="gray">
-              [x]
-            </Text>
-            <Text color="white"> Cancel (Default)</Text>
-          </Box>
-          <Box marginTop={0}>
-            <Text color="yellow" bold>
-              Choice [x]:{" "}
-            </Text>
-            <EnhancedTextInput
-              value={value}
-              onChange={onChange}
-              onSubmit={onSubmit}
-              placeholder="x"
-            />
-          </Box>
+          <ModalChoicePrompt
+            options={[
+              { key: "r", label: "Replan", color: "cyan" },
+              { key: "c", label: "Re-check", color: "green" },
+              { key: "x", label: "Cancel (Default)", color: "gray" }
+            ]}
+            defaultKey="x"
+            value={value}
+            onChange={onChange}
+            onSubmit={onSubmit}
+          />
         </Box>
       )}
     </Box>

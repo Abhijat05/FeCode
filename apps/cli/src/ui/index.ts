@@ -20,6 +20,7 @@ export * from "./WorkspaceStatus.js";
 export * from "./HelpView.js";
 export * from "./ThinkingIndicator.js";
 export * from "./MessageBubble.js";
+export * from "./ModalChoicePrompt.js";
 export * from "./TurnView.js";
 export * from "./CommandPalette.js";
 export * from "./ThinkingBlock.js";

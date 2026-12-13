@@ -1,6 +1,6 @@
 import React from "react";
 import { Box, Text } from "ink";
-import { EnhancedTextInput } from "./EnhancedTextInput.js";
+import { ModalChoicePrompt } from "./ModalChoicePrompt.js";
 
 export interface ResumeViewProps {
   runId: string;
@@ -115,24 +115,19 @@ export const ResumeView: React.FC<ResumeViewProps> = ({
         </Box>
       )}
 
-      <Box marginTop={1} flexDirection="column">
-        <Text color="gray">
-          (Historical approvals/checkpoints must never be reused.)
-        </Text>
-        <Text color="yellow">Resume this task as a new run? [y/N]</Text>
-      </Box>
-
-      <Box marginTop={0}>
-        <Text color="yellow" bold>
-          Choice [N]:{" "}
-        </Text>
-        <EnhancedTextInput
-          value={value}
-          onChange={onChange}
-          onSubmit={onSubmit}
-          placeholder="n"
-        />
-      </Box>
+      <ModalChoicePrompt
+        note="(Historical approvals/checkpoints must never be reused.)"
+        prompt="Resume this task as a new run? [y/N]"
+        options={[
+          { key: "y", label: "Yes", color: "green" },
+          { key: "n", label: "No (Default)", color: "red" }
+        ]}
+        defaultKey="n"
+        choiceLabel="Choice [N]:"
+        value={value}
+        onChange={onChange}
+        onSubmit={onSubmit}
+      />
     </Box>
   );
 };

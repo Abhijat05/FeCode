@@ -31,7 +31,8 @@ import {
   WelcomeView,
   formatCwd,
   getGlobalSpinnerFrame,
-  KeymapView
+  KeymapView,
+  ModalChoicePrompt
 } from "./index.js";
 import type { CommandDef } from "../commands.js";
 
@@ -1835,5 +1836,94 @@ describe("KeymapView", () => {
     const frame = lastFrame() ?? "";
     expect(frame).toContain("FeCode Keyboard Shortcuts");
     expect(frame).toContain("[Esc / ? / q to close]");
+  });
+});
+
+describe("ModalChoicePrompt", () => {
+  const options = [
+    { key: "c", label: "Continue", color: "green" },
+    { key: "r", label: "Replan", color: "cyan" },
+    { key: "x", label: "Cancel (Default)", color: "gray" }
+  ];
+
+  it("highlights default option and submits defaultKey on Enter", async () => {
+    let submitted = "";
+    const { lastFrame, stdin, unmount } = render(
+      <ModalChoicePrompt
+        prompt="What action would you like to take?"
+        options={options}
+        defaultKey="x"
+        value=""
+        onChange={() => {}}
+        onSubmit={(val) => {
+          submitted = val;
+        }}
+      />
+    );
+
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("○ [c] Continue");
+    expect(frame).toContain("○ [r] Replan");
+    expect(frame).toContain("● [x] Cancel (Default)");
+
+    await new Promise((r) => setTimeout(r, 40));
+    stdin.write("\r");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(submitted).toBe("x");
+    unmount();
+  });
+
+  it("supports arrow navigation to switch option and confirm on Enter", async () => {
+    let submitted = "";
+    const { lastFrame, stdin, unmount } = render(
+      <ModalChoicePrompt
+        options={options}
+        defaultKey="x"
+        value=""
+        onChange={() => {}}
+        onSubmit={(val) => {
+          submitted = val;
+        }}
+      />
+    );
+
+    await new Promise((r) => setTimeout(r, 40));
+    stdin.write("\u001b[D"); // Left arrow moves from x -> r
+    await new Promise((r) => setTimeout(r, 40));
+    expect(lastFrame() ?? "").toContain("● [r] Replan");
+
+    stdin.write("\r");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(submitted).toBe("r");
+    unmount();
+  });
+
+  it("waits for Enter after typing an option key instead of auto-submitting", async () => {
+    let typed = "";
+    let submitted = "";
+    const { stdin, unmount } = render(
+      <ModalChoicePrompt
+        options={options}
+        defaultKey="x"
+        value=""
+        onChange={(val) => {
+          typed = val;
+        }}
+        onSubmit={(val) => {
+          submitted = val;
+        }}
+      />
+    );
+
+    await new Promise((r) => setTimeout(r, 40));
+    stdin.write("c");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(typed).toBe("c");
+    expect(submitted).toBe("");
+
+    stdin.write("\r");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(submitted).toBe("c");
+    unmount();
   });
 });
