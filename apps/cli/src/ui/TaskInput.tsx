@@ -1,6 +1,7 @@
 import React from "react";
 import { Box, Text, useStdout } from "ink";
 import { symbols } from "./symbols.js";
+import { createRule } from "./AppShell.js";
 import { EnhancedTextInput } from "./EnhancedTextInput.js";
 import { CommandPalette } from "./CommandPalette.js";
 import type { CommandDef } from "../commands.js";
@@ -34,8 +35,7 @@ export const TaskInput: React.FC<TaskInputProps> = ({
 }) => {
   const { stdout } = useStdout();
   const cols = explicitColumns ?? stdout?.columns ?? 80;
-  const sepLength = Math.max(20, Math.min(cols - 2, 80));
-  const separator = "─".repeat(sepLength);
+  const separator = createRule(cols, 80, 2);
 
   const handleInputSubmit = (submittedValue: string) => {
     if (suggestions && suggestions.length > 0) {

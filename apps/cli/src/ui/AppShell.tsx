@@ -19,6 +19,20 @@ export function truncateText(str: string, maxLength: number): string {
   return str.slice(0, maxLength - 1) + symbols.ellipsis;
 }
 
+/**
+ * Generates a bounded horizontal rule using the canonical rule glyph.
+ */
+export function createRule(
+  columns: number,
+  maxLength = 80,
+  padding = 2,
+  minLength = 20
+): string {
+  const safeCols = Number.isFinite(columns) ? columns : 80;
+  const len = Math.max(minLength, Math.min(safeCols - padding, maxLength));
+  return symbols.rule.repeat(len);
+}
+
 export interface AppShellProps {
   header?: React.ReactNode;
   children?: React.ReactNode;

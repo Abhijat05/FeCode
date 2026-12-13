@@ -1,6 +1,7 @@
 import React from "react";
 import { Box, Text, useStdout } from "ink";
 import { symbols } from "./symbols.js";
+import { createRule } from "./AppShell.js";
 
 export interface MessageBubbleProps {
   role: "user" | "agent";
@@ -227,11 +228,11 @@ export function renderMarkdownLine(line: string, index: number, columns: number 
 
   // Horizontal divider: --- or *** or ___
   if (/^[-*_]{3,}$/.test(trimmed)) {
-    const hrLen = Math.max(20, Math.min(columns - 6, 76));
+    const rule = createRule(columns, 76, 6);
     return (
       <Box key={`l-${index}`} marginY={0}>
-        <Text color="cyan" dimColor>│ </Text>
-        <Text color="gray" dimColor>{"─".repeat(hrLen)}</Text>
+        <Text color="cyan" dimColor>{symbols.rail} </Text>
+        <Text color="gray" dimColor>{rule}</Text>
       </Box>
     );
   }

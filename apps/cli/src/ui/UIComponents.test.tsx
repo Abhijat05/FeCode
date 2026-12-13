@@ -27,6 +27,7 @@ import {
   CurrentStepView,
   getTerminalLayout,
   truncateText,
+  createRule,
   ThinkingBlock,
   WelcomeView,
   formatCwd,
@@ -1472,6 +1473,12 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
       expect(truncateText("short", 10)).toBe("short");
       expect(truncateText("a very long path that exceeds boundary", 15)).toBe("a very long pa…");
       expect(truncateText("", 10)).toBe("");
+    });
+
+    it("creates bounded horizontal rules consistently across widths", () => {
+      expect(createRule(100, 80, 2)).toBe("─".repeat(80));
+      expect(createRule(50, 80, 2)).toBe("─".repeat(48));
+      expect(createRule(10, 80, 2)).toBe("─".repeat(20));
     });
 
     it("renders wide layout with sidebar side-by-side", () => {

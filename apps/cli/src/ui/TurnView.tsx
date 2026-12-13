@@ -1,5 +1,6 @@
 import React from "react";
 import { Box, Text, useStdout } from "ink";
+import { createRule } from "./AppShell.js";
 import { MessageBubble } from "./MessageBubble.js";
 import { ThinkingBlock } from "./ThinkingBlock.js";
 import { ToolExecutionGroup, type ToolCallRecord } from "./ToolExecutionCard.js";
@@ -31,8 +32,7 @@ const TurnViewComponent: React.FC<TurnViewProps> = ({
 }) => {
   const { stdout } = useStdout();
   const cols = explicitColumns ?? stdout?.columns ?? 80;
-  const sepLength = Math.max(20, Math.min(cols - 2, 120));
-  const separator = "─".repeat(sepLength);
+  const separator = createRule(cols, 120, 2);
 
   const isStreaming = status === "streaming";
   const hasError = status === "error";
