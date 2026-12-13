@@ -4,6 +4,28 @@ All notable changes to FeCode are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-13
+
+### Added
+- **Sarvam AI Model Provider (`sarvam`)**:
+  - Added full support for Sarvam AI (`sarvam-105b`, `sarvam-105b-conversations` 32k context telemetry, onboarding, and provider management).
+- **Dynamic Activity Loaders & Shimmer Status Indicator**:
+  - Five semantic activity states (`thinking`, `searching`, `writing`, `running`, `asking`) driven by live model waits, tool categories, and approval modals, with synchronized `ActivitySprite` rendering in `ThinkingIndicator`, `StatusBar`, and `CurrentStepView`.
+  - Continuous truecolor cosine shimmer wave, long-wait narration phrase rotation (`2.5s`), active file/command context, `NO_COLOR` / `FORCE_COLOR=0` monochrome support, and `--preview-spinners`.
+
+### Improved
+- **Terminal UI Polish & Accessibility**:
+  - Unified `BlockedView`, `RecoveryView`, `ReplanView`, and `ResumeView` on `ModalChoicePrompt` with arrow/Tab navigation and `Enter` confirmation.
+  - Added scrollable windowing to provider model selection and bounded `PlanView`, `DiagnosticsView`, `ApprovalPrompt`, and `WorkspaceStatus` lists to terminal dimensions without truncating `runId`s or colliding view hotkeys.
+  - Standardized `symbols.ts`, `getRiskColor`, `createRule`, typographic ellipses (`…`), compact token counts, non-color telemetry cues (`⚠` / `!`), and `FE_REDUCED_MOTION` / `REDUCED_MOTION` / `TERM=dumb` guards.
+
+### Fixed & Hardened
+- **Security & Bundling**:
+  - Resolved `npm audit` dependency vulnerabilities (`cross-spawn`, `ws`, `protobufjs`) and eliminated polynomial ReDoS in `skills/parser.ts`.
+  - Switched `EnhancedTextInput` and `ModalChoicePrompt` typing cursors to native Ink `<Text inverse>` and externalized `chalk` in `apps/cli/bundle.mjs` so bundled CLI cursors always render in interactive terminals.
+
+---
+
 ## [1.2.0] - 2026-11-21
 
 ### Added

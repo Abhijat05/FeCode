@@ -1762,7 +1762,7 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
     it("renders full FE ASCII logo, metadata and tips in wide layout", () => {
       const { lastFrame } = render(
         <WelcomeView
-          version="v1.2.0"
+          version="v1.2.1"
           projectName="my-test-project"
           modelName="claude-3.5-sonnet"
           providerName="anthropic"
@@ -1774,7 +1774,7 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
       const frame = lastFrame() ?? "";
       expect(frame).toContain("███████╗███████╗");
       expect(frame).toContain("FeCode Agent");
-      expect(frame).toContain("v1.2.0");
+      expect(frame).toContain("v1.2.1");
       expect(frame).toContain("Autonomous Pair Programmer");
       expect(frame).toContain("anthropic:claude-3.5-sonnet");
       expect(frame).toContain("my-test-project");
@@ -1787,7 +1787,7 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
     it("renders micro-banner fallback on narrow viewports", () => {
       const { lastFrame } = render(
         <WelcomeView
-          version="v1.2.0"
+          version="v1.2.1"
           modelName="claude-3.5-sonnet"
           providerName="anthropic"
           cwd="D:/test/fecode"
@@ -1796,7 +1796,7 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
       );
       const frame = lastFrame() ?? "";
       expect(frame).toContain("FE ›");
-      expect(frame).toContain("FeCode Agent v1.2.0");
+      expect(frame).toContain("FeCode Agent v1.2.1");
       expect(frame).toContain("(anthropic:claude-3.5-sonnet)");
       expect(frame).not.toContain("███████╗███████╗");
     });
@@ -1810,7 +1810,7 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
         />
       );
       const frame = lastFrame() ?? "";
-      expect(frame).toContain("v1.2.0");
+      expect(frame).toContain("v1.2.1");
     });
   });
 });
