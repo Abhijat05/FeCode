@@ -1,5 +1,6 @@
 import React from "react";
 import { Box, useStdout } from "ink";
+import { symbols } from "./symbols.js";
 
 export type TerminalLayoutMode = "wide" | "medium" | "narrow" | "very_narrow";
 
@@ -12,8 +13,10 @@ export function getTerminalLayout(columns: number = 80): TerminalLayoutMode {
 
 export function truncateText(str: string, maxLength: number): string {
   if (!str) return "";
+  if (maxLength <= 0) return "";
   if (str.length <= maxLength) return str;
-  return str.slice(0, Math.max(0, maxLength - 3)) + "...";
+  if (maxLength === 1) return symbols.ellipsis;
+  return str.slice(0, maxLength - 1) + symbols.ellipsis;
 }
 
 export interface AppShellProps {

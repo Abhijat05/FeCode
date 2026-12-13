@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Box, Text } from "ink";
 import { useGlobalSpinner, isReducedMotionPreferred } from "./spinnerUtils.js";
 import { symbols } from "./symbols.js";
+import { formatTokenCount } from "./telemetryUtils.js";
 
 export interface ThinkingIndicatorProps {
   isActive: boolean;
@@ -40,7 +41,10 @@ export const ThinkingIndicator: React.FC<ThinkingIndicatorProps> = ({
   const currentElapsed = elapsedMs !== undefined ? elapsedMs : internalElapsedMs;
   const elapsedSec = currentElapsed >= 1000 ? Math.floor(currentElapsed / 1000) : null;
   const elapsedPart = elapsedSec !== null ? `${elapsedSec}s` : "";
-  const tokenPart = tokenCount !== undefined && tokenCount > 0 ? `${tokenCount} tokens` : "";
+  const tokenPart =
+    tokenCount !== undefined && tokenCount > 0
+      ? `${formatTokenCount(tokenCount)} tokens`
+      : "";
   const metrics = [elapsedPart, tokenPart].filter(Boolean).join(" · ");
   const metricsSuffix = metrics ? ` (${metrics})` : "";
 

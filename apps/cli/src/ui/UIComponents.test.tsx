@@ -73,7 +73,7 @@ describe("ThinkingBlock", () => {
     );
     const frame = lastFrame() ?? "";
     expect(frame).toContain("Thought for 1.5s");
-    expect(frame).toContain("...");
+    expect(frame).toContain("…");
     expect(frame).not.toContain("A".repeat(120));
   });
 });
@@ -518,7 +518,7 @@ describe("Phase 5AD: Modular UI Components", () => {
       <StatusBar status="executing" isGenerating={true} />
     );
     const frame = lastFrame() ?? "";
-    expect(frame).toMatch(/Executing task\.\.\./);
+    expect(frame).toContain("Executing task…");
   });
 
   it("renders exit requested status and Press Ctrl+C again to exit shortcut when exitPending is true", () => {
@@ -1470,7 +1470,7 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
 
     it("truncates long strings with ellipsis", () => {
       expect(truncateText("short", 10)).toBe("short");
-      expect(truncateText("a very long path that exceeds boundary", 15)).toBe("a very long ...");
+      expect(truncateText("a very long path that exceeds boundary", 15)).toBe("a very long pa…");
       expect(truncateText("", 10)).toBe("");
     });
 
@@ -1957,5 +1957,13 @@ describe("getRiskColor & telemetry cues", () => {
       />
     ).lastFrame() ?? "";
     expect(critFrame).toContain("! 90.0k/100k tokens (90%)");
+  });
+
+  it("formats large token counts compactly in ThinkingIndicator", () => {
+    const frame = render(
+      <ThinkingIndicator isActive={true} elapsedMs={4000} tokenCount={14200} />
+    ).lastFrame() ?? "";
+    expect(frame).toContain("14.2k tokens");
+    expect(frame).not.toContain("14200 tokens");
   });
 });

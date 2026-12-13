@@ -118,17 +118,17 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       case "generating":
       case "executing":
       case "running":
-        return <Text color="green">{spinner}Executing task...</Text>;
+        return <Text color="green">{spinner}Executing task{symbols.ellipsis}</Text>;
       case "planning":
-        return <Text color="cyan">{spinner}Generating task plan...</Text>;
+        return <Text color="cyan">{spinner}Generating task plan{symbols.ellipsis}</Text>;
       case "awaiting_plan_approval":
         return <Text color="yellow">{symbols.warning} Plan approval required</Text>;
       case "awaiting_step_approval":
         return <Text color="yellow">{symbols.warning} Step approval required</Text>;
       case "verifying":
-        return <Text color="cyan">{spinner}Verifying changes...</Text>;
+        return <Text color="cyan">{spinner}Verifying changes{symbols.ellipsis}</Text>;
       case "recovering":
-        return <Text color="yellow">{spinner}Performing recovery...</Text>;
+        return <Text color="yellow">{spinner}Performing recovery{symbols.ellipsis}</Text>;
       case "blocked":
         return <Text color="red">{symbols.alert} Plan execution blocked</Text>;
       case "completed":

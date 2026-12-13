@@ -1,5 +1,6 @@
 import React from "react";
 import { Box, Text } from "ink";
+import { symbols } from "./symbols.js";
 
 export interface ThinkingBlockProps {
   durationMs: number;
@@ -14,7 +15,7 @@ const formatSummary = (raw?: string): string | null => {
   const firstLine = raw.split("\n")[0]?.trim();
   if (!firstLine || firstLine.toLowerCase() === "thinking...") return null;
   if (firstLine.length > MAX_SUMMARY_LENGTH) {
-    return firstLine.slice(0, MAX_SUMMARY_LENGTH - 3) + "...";
+    return firstLine.slice(0, MAX_SUMMARY_LENGTH - 1) + symbols.ellipsis;
   }
   return firstLine;
 };
