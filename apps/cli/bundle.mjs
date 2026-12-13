@@ -71,11 +71,7 @@ await build({
     alias: {
       "@fecode/agent": path.resolve(repoRoot, "packages/agent/src/index.ts"),
       "@fecode/models": path.resolve(repoRoot, "packages/models/src/index.ts"),
-      "@fecode/shared": path.resolve(repoRoot, "packages/shared/src/index.ts"),
-      "@fecode/tui-activity-indicator": path.resolve(
-        repoRoot,
-        "packages/tui-activity-indicator/src/index.ts"
-      )
+      "@fecode/shared": path.resolve(repoRoot, "packages/shared/src/index.ts")
     }
   }
 });

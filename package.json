@@ -10,7 +10,7 @@
   "scripts": {
     "fe": "npm run dev --workspace=apps/cli",
     "dev": "npm run dev --workspace=apps/cli",
-    "build": "npm run build --workspace=packages/shared && npm run build --workspace=packages/tui-activity-indicator && npm run build --workspace=packages/models && npm run build --workspace=packages/agent && npm run build --workspace=apps/cli",
+    "build": "npm run build --workspace=packages/shared && npm run build --workspace=packages/models && npm run build --workspace=packages/agent && npm run build --workspace=apps/cli",
     "pretest": "npm run build",
     "test": "vitest run",
     "precoverage": "npm run build",

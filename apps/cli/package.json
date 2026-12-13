@@ -38,7 +38,6 @@
     "@fecode/agent": "*",
     "@fecode/models": "*",
     "@fecode/shared": "*",
-    "@fecode/tui-activity-indicator": "*",
     "@types/react": "^18.3.12",
     "ink-testing-library": "^4.0.0",
     "tsx": "^4.19.2",
