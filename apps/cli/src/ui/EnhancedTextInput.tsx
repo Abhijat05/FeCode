@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Text, useInput, useStdin } from "ink";
-import chalk from "chalk";
 import {
   findWordBoundaryLeft,
   findWordBoundaryRight,
@@ -101,34 +100,82 @@ export const EnhancedTextInput: React.FC<EnhancedTextInputProps> = ({
 
   const cursorActualWidth = highlightPastedText ? cursorWidth : 0;
   const displayValue = mask ? mask.repeat(originalValue.length) : originalValue;
-  let renderedValue = displayValue;
-  let renderedPlaceholder = placeholder ? chalk.grey(placeholder) : undefined;
 
-  if (showCursor && focus) {
-    if (isAllSelected && displayValue.length > 0) {
-      renderedValue = chalk.inverse(displayValue);
-    } else {
-      renderedPlaceholder =
-        placeholder.length > 0
-          ? chalk.inverse(placeholder[0]) + chalk.grey(placeholder.slice(1))
-          : chalk.inverse(" ");
-      renderedValue = displayValue.length > 0 ? "" : chalk.inverse(" ");
-      let i = 0;
-      for (const char of displayValue) {
-        const isCursor =
-          i >= cursorOffset - cursorActualWidth && i <= cursorOffset;
-        if (char === "\n") {
-          renderedValue += isCursor ? chalk.inverse(" ") + "\n" : "\n";
-        } else {
-          renderedValue += isCursor ? chalk.inverse(char) : char;
+  const renderInputContent = (): React.ReactNode => {
+    if (displayValue.length === 0) {
+      if (placeholder) {
+        if (showCursor && focus) {
+          return placeholder.length > 0 ? (
+            <>
+              <Text inverse>{placeholder[0]}</Text>
+              <Text color="gray">{placeholder.slice(1)}</Text>
+            </>
+          ) : (
+            <Text inverse> </Text>
+          );
         }
-        i++;
+        return <Text color="gray">{placeholder}</Text>;
       }
-      if (displayValue.length > 0 && cursorOffset === displayValue.length) {
-        renderedValue += chalk.inverse(" ");
-      }
+      return showCursor && focus ? <Text inverse> </Text> : null;
     }
-  }
+
+    if (!showCursor || !focus) {
+      return displayValue;
+    }
+
+    if (isAllSelected) {
+      return <Text inverse>{displayValue}</Text>;
+    }
+
+    const selStart = Math.max(0, cursorOffset - cursorActualWidth);
+    const selEnd = cursorOffset;
+    const nodes: React.ReactNode[] = [];
+    let buffer = "";
+    let i = 0;
+
+    const flushBuffer = (keySuffix: string) => {
+      if (buffer) {
+        nodes.push(buffer);
+        buffer = "";
+      }
+      void keySuffix;
+    };
+
+    for (const char of displayValue) {
+      const isCursor = i >= selStart && i <= selEnd;
+      if (isCursor) {
+        flushBuffer(`pre-${i}`);
+        if (char === "\n") {
+          nodes.push(
+            <Text key={`cur-${i}`} inverse>
+              {" "}
+            </Text>
+          );
+          nodes.push("\n");
+        } else {
+          nodes.push(
+            <Text key={`cur-${i}`} inverse>
+              {char}
+            </Text>
+          );
+        }
+      } else {
+        buffer += char;
+      }
+      i++;
+    }
+    flushBuffer("tail");
+
+    if (cursorOffset === displayValue.length) {
+      nodes.push(
+        <Text key="cur-end" inverse>
+          {" "}
+        </Text>
+      );
+    }
+
+    return nodes;
+  };
 
   useInput(
     (input, key) => {
@@ -420,15 +467,7 @@ export const EnhancedTextInput: React.FC<EnhancedTextInputProps> = ({
     { isActive: focus }
   );
 
-  return (
-    <Text wrap="wrap">
-      {placeholder
-        ? displayValue.length > 0
-          ? renderedValue
-          : renderedPlaceholder
-        : renderedValue}
-    </Text>
-  );
+  return <Text wrap="wrap">{renderInputContent()}</Text>;
 };
 
 export default EnhancedTextInput;

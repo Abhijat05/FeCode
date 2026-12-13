@@ -69,6 +69,7 @@ import {
   ProviderManagementView,
   getModelContextLimit,
   estimateMessagesTokens,
+  resolveActivityState,
   type ToolCallRecord
 } from "./ui/index.js";
 
@@ -406,6 +407,19 @@ export const App: React.FC<AppProps> = ({
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
+  const [isWaitingForModel, setIsWaitingForModel] = useState(false);
+  const [heldToolName, setHeldToolName] = useState<string | undefined>(undefined);
+  const [heldToolTarget, setHeldToolTarget] = useState<string | undefined>(undefined);
+  const toolHoldTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toolHoldTimerRef.current) {
+        clearTimeout(toolHoldTimerRef.current);
+        toolHoldTimerRef.current = null;
+      }
+    };
+  }, []);
   const [executionStartTime, setExecutionStartTime] = useState<number | undefined>(undefined);
   const [activeElapsedMs, setActiveElapsedMs] = useState<number | undefined>(undefined);
   const [pendingQuery, setPendingQuery] = useState<string | null>(null);
@@ -3054,6 +3068,13 @@ export const App: React.FC<AppProps> = ({
 
     const turnId = `turn-${Date.now()}`;
     const turnStartMs = Date.now();
+    if (toolHoldTimerRef.current) {
+      clearTimeout(toolHoldTimerRef.current);
+      toolHoldTimerRef.current = null;
+    }
+    setHeldToolName(undefined);
+    setHeldToolTarget(undefined);
+    setIsWaitingForModel(true);
     setExecutionStartTime(turnStartMs);
     const newTurn: Turn = {
       id: turnId,
@@ -3110,6 +3131,9 @@ export const App: React.FC<AppProps> = ({
             .replace(/<(?:think|thinking)>[\s\S]*?<\/(?:think|thinking)>/g, "")
             .replace(/<\/?(?:think|thinking)>/g, "")
             .replace(/^\n+/, "");
+          if (cleanContent.trim().length > 0) {
+            setIsWaitingForModel(false);
+          }
           setTurns((prev) =>
             prev.map((t) =>
               t.id === turnId
@@ -3149,6 +3173,13 @@ export const App: React.FC<AppProps> = ({
           });
         } else {
           setIsThinking(false);
+          const sanitizedPreview = chunkToFlush.replace(
+            /<\/?(?:think|thinking)>/g,
+            ""
+          );
+          if (sanitizedPreview.trim().length > 0) {
+            setIsWaitingForModel(false);
+          }
           setTurns((prev) => {
             const turn = prev.find((t) => t.id === turnId);
             const isFirstToken =
@@ -3305,11 +3336,18 @@ export const App: React.FC<AppProps> = ({
           });
           notifyApprovalRequired("checkpoint");
         } else if (event.type === "tool_call") {
+          if (toolHoldTimerRef.current) {
+            clearTimeout(toolHoldTimerRef.current);
+            toolHoldTimerRef.current = null;
+          }
+          setIsWaitingForModel(false);
+          setHeldToolName(event.call.name);
           toolCallMap.set(event.call.id, event.call.name);
           const args = (typeof event.call.arguments === "object" && event.call.arguments !== null
             ? event.call.arguments
             : {}) as Record<string, unknown>;
           const target = (args.path || args.filePath || args.target || args.command || args.query || args.file || undefined) as string | undefined;
+          setHeldToolTarget(typeof target === "string" ? target : undefined);
           activeToolCalls.set(event.call.id, {
             id: event.call.id,
             name: event.call.name,
@@ -3383,6 +3421,24 @@ export const App: React.FC<AppProps> = ({
             );
           }
           setUiState((prev) => prev ? { ...prev, activeTool: undefined } : prev);
+          setIsWaitingForModel(true);
+          const minHoldMs = isTestEnv ? 0 : 450;
+          const remainingHoldMs = callInfo
+            ? Math.max(0, minHoldMs - (Date.now() - callInfo.startedAt))
+            : 0;
+          if (remainingHoldMs > 0) {
+            if (toolHoldTimerRef.current) {
+              clearTimeout(toolHoldTimerRef.current);
+            }
+            toolHoldTimerRef.current = setTimeout(() => {
+              toolHoldTimerRef.current = null;
+              setHeldToolName(undefined);
+              setHeldToolTarget(undefined);
+            }, remainingHoldMs);
+          } else {
+            setHeldToolName(undefined);
+            setHeldToolTarget(undefined);
+          }
         } else if (event.type === "plan_created") {
           const planSummary = `Plan: ${event.plan.objective}\n\n`;
           const formattedPlan = PlanFormatter.formatPlanDetail(event.plan);
@@ -3763,11 +3819,21 @@ export const App: React.FC<AppProps> = ({
       setLastTaskStatus("blocked");
     } finally {
       flushTextUpdates(true);
+      if (toolHoldTimerRef.current) {
+        clearTimeout(toolHoldTimerRef.current);
+        toolHoldTimerRef.current = null;
+      }
+      setHeldToolName(undefined);
+      setHeldToolTarget(undefined);
+      setIsWaitingForModel(false);
       setIsGenerating(false);
       setIsThinking(false);
       setExecutionStartTime(undefined);
       setActiveElapsedMs(undefined);
       setActiveRequest(undefined);
+      setUiState((prev) =>
+        prev?.activeTool ? { ...prev, activeTool: undefined } : prev
+      );
     }
   };
 
@@ -3813,6 +3879,23 @@ export const App: React.FC<AppProps> = ({
       activeStepTitle = currentStep.title;
     }
   }
+
+  const liveActivity = resolveActivityState({
+    isThinking: isThinking || isWaitingForModel,
+    activeToolName: uiState?.activeTool?.toolName || heldToolName,
+    hasModal
+  });
+
+  const activeRawTarget = uiState?.activeTool?.target || heldToolTarget;
+  const activeDetail =
+    activeRawTarget &&
+    (liveActivity === "searching" ||
+      liveActivity === "writing" ||
+      liveActivity === "running")
+      ? liveActivity === "running"
+        ? activeRawTarget
+        : activeRawTarget.split(/[\\/]/).filter(Boolean).pop() || activeRawTarget
+      : undefined;
 
   return (
     <AppShell
@@ -3925,6 +4008,7 @@ export const App: React.FC<AppProps> = ({
           totalSteps={totalSteps}
           activeStepTitle={activeStepTitle}
           activeView={activeView}
+          activity={liveActivity}
           tokenTelemetry={{
             currentTokens: estimatedSessionTokens,
             contextLimit: contextWindowLimit,
@@ -4176,7 +4260,13 @@ export const App: React.FC<AppProps> = ({
                     <ThinkingIndicator
                       isActive={isGenerating}
                       isScrolled={scrollOffset > 0}
-                      label={isThinking ? "Thinking..." : "Agent is working..."}
+                      activity={liveActivity}
+                      label={
+                        liveActivity === "working"
+                          ? "Agent is working..."
+                          : undefined
+                      }
+                      detail={activeDetail}
                       elapsedMs={activeElapsedMs}
                       tokenCount={activeTokenCount}
                     />

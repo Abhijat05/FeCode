@@ -172,10 +172,20 @@ export const ModalChoicePrompt: React.FC<ModalChoicePromptProps> = ({
           {effectiveChoiceLabel}{" "}
         </Text>
         {value ? (
-          <Text color="white">{value}</Text>
+          <Text color="white">
+            {value}
+            {isActive ? <Text inverse> </Text> : null}
+          </Text>
         ) : (
           <Text color="gray" dimColor>
-            {defaultKey}
+            {isActive ? (
+              <>
+                <Text inverse>{defaultKey[0] ?? " "}</Text>
+                {defaultKey.slice(1)}
+              </>
+            ) : (
+              defaultKey
+            )}
           </Text>
         )}
       </Box>

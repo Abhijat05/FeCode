@@ -1,9 +1,13 @@
 import React from "react";
 import { Box, Text } from "ink";
-import { getRiskColor } from "./toolBadgingUtils.js";
+import {
+  getRiskColor,
+  getToolBadgeInfo,
+  formatCompactToolInvocation
+} from "./toolBadgingUtils.js";
 import { symbols } from "./symbols.js";
-import { getToolBadgeInfo, formatCompactToolInvocation } from "./toolBadgingUtils.js";
-import { useGlobalSpinner } from "./spinnerUtils.js";
+import { useAnimationClock } from "./spinnerUtils.js";
+import { ActivitySprite } from "./ThinkingIndicator.js";
 
 export interface CurrentStepViewProps {
   stepOrder?: number;
@@ -41,8 +45,7 @@ export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
       ? `Step ${stepOrder}/${totalSteps}:`
       : "Current Operation:";
 
-  const spinnerGlyph = useGlobalSpinner(true);
-  const indicator = spinnerGlyph ? `${spinnerGlyph} ` : `${symbols.play} `;
+  const now = useAnimationClock(true, 90);
 
   return (
     <Box
@@ -53,7 +56,13 @@ export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
       <Box justifyContent="space-between">
         <Box>
           <Text>
-            <Text bold color="cyan">{indicator}{stepPrefix} </Text>
+            <ActivitySprite
+              isActive={true}
+              activity="running"
+              now={now}
+              trailingSpace={true}
+            />
+            <Text bold color="cyan">{stepPrefix} </Text>
             <Text bold color="white">{title || toolName || command}</Text>
           </Text>
         </Box>

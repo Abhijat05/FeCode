@@ -2617,6 +2617,52 @@ describe("CLI App Component", () => {
       await delay(100);
     });
 
+    it("transitions live ThinkingIndicator through Thinking, Searching, and Writing phases", async () => {
+      let stepGate: (() => void) | undefined;
+      const waitGate = () =>
+        new Promise<void>((resolve) => {
+          stepGate = resolve;
+        });
+
+      const mockAgent = new MockAgent();
+      mockAgent.runFn = async function* () {
+        await waitGate();
+        yield {
+          type: "tool_call",
+          call: { id: "c1", name: "read_file", arguments: { path: "src/app.ts" } }
+        };
+        await waitGate();
+        yield { type: "tool_result", callId: "c1", result: { success: true } };
+        yield {
+          type: "tool_call",
+          call: { id: "c2", name: "edit_file", arguments: { path: "src/app.ts" } }
+        };
+        await waitGate();
+        yield { type: "tool_result", callId: "c2", result: { success: true } };
+        yield { type: "text", content: "Done editing." };
+        yield { type: "done" };
+      };
+
+      const { lastFrame, stdin } = render(<App agent={mockAgent} cwd="/test" />);
+      await delay(50);
+
+      await typeAndSubmit(stdin, "Update app.ts");
+      await delay(60);
+      expect(lastFrame() ?? "").toContain("Thinking…");
+
+      stepGate?.();
+      await delay(60);
+      expect(lastFrame() ?? "").toContain("Searching…");
+
+      stepGate?.();
+      await delay(60);
+      expect(lastFrame() ?? "").toContain("Writing…");
+
+      stepGate?.();
+      await delay(80);
+      expect(lastFrame() ?? "").toContain("Done editing.");
+    });
+
     it("queues second prompt while generating, displays queue banner, and auto-submits on completion", async () => {
       let finishFirstTask: (() => void) | undefined;
       const executedTasks: string[] = [];

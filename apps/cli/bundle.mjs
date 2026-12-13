@@ -46,6 +46,7 @@ await build({
         "react/jsx-runtime",
         "ink",
         "ink-text-input",
+        "chalk",
         "@google/genai",
         "@napi-rs/keyring",
         "openai",

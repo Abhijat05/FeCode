@@ -1,7 +1,11 @@
 import React from "react";
 import { Box, Text, useStdout } from "ink";
 import { getTerminalLayout, truncateText } from "./AppShell.js";
-import { useGlobalSpinner } from "./spinnerUtils.js";
+import {
+  useAnimationClock,
+  type ActivityState
+} from "./spinnerUtils.js";
+import { ActivitySprite } from "./ThinkingIndicator.js";
 import { symbols } from "./symbols.js";
 import { formatTokenTelemetry } from "./telemetryUtils.js";
 
@@ -27,6 +31,7 @@ export interface StatusBarProps {
   columns?: number;
   exitPending?: boolean;
   tokenTelemetry?: TokenTelemetryProps;
+  activity?: ActivityState;
 }
 
 const ACTIVE_STATUSES = new Set([
@@ -51,7 +56,8 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   activeView = "main",
   columns: explicitColumns,
   exitPending = false,
-  tokenTelemetry
+  tokenTelemetry,
+  activity
 }) => {
   const { stdout } = useStdout();
   const terminalColumns = explicitColumns ?? stdout?.columns ?? 80;
@@ -66,8 +72,24 @@ export const StatusBar: React.FC<StatusBarProps> = ({
     !isScrolled &&
     (isGenerating || ACTIVE_STATUSES.has(status.toLowerCase()));
 
-  const spinnerGlyph = useGlobalSpinner(isAnimating);
-  const spinner = isAnimating && spinnerGlyph ? `${spinnerGlyph} ` : isAnimating ? `${symbols.dot} ` : "";
+  const resolvedActivity: ActivityState =
+    activity ??
+    (status.toLowerCase() === "verifying"
+      ? "searching"
+      : status.toLowerCase() === "recovering"
+        ? "writing"
+        : status.toLowerCase() === "planning"
+          ? "thinking"
+          : "running");
+  const now = useAnimationClock(isAnimating, 90);
+  const spinner = isAnimating ? (
+    <ActivitySprite
+      isActive={isAnimating}
+      activity={resolvedActivity}
+      now={now}
+      trailingSpace={true}
+    />
+  ) : null;
 
   const renderStatusText = () => {
     if (exitPending) {

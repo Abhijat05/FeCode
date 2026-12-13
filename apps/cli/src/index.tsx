@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { render } from "ink";
+import React from "react";
+import { Box, Text, render, useApp, useInput } from "ink";
 import { loadConfig } from "@fecode/shared";
 import { createModelProvider, createConfiguredFallbackChain } from "@fecode/models";
 import * as fs from "fs/promises";
@@ -24,6 +25,7 @@ import {
 } from "@fecode/agent";
 import type { ProjectContext } from "@fecode/agent";
 import { App } from "./App.js";
+import { ThinkingIndicator } from "./ui/index.js";
 import { CLI_VERSION } from "./version.js";
 import { InteractiveApprovalResolver } from "./approvalResolver.js";
 
@@ -54,6 +56,7 @@ Options:
   -v, --version       Display FeCode version
   -h, --help          Display this help message
   -r, --resume <id>   Resume a previous session or historical run by ID
+  --preview-spinners  Preview all animated TUI activity indicators live
 
 Environment Variables:
   FE_PROVIDER         LLM provider ('gemini', 'openai', 'anthropic', 'sarvam', 'ollama', 'openai-compatible') [default: gemini]
@@ -85,6 +88,53 @@ Interactive Commands (inside TUI):
   }
 
   const sessionStore = new DefaultSessionStore();
+
+  if (args.includes("--preview-spinners")) {
+    const PreviewApp: React.FC = () => {
+      const { exit } = useApp();
+      useInput((input, key) => {
+        if (key.escape || input === "q" || (key.ctrl && input === "c")) {
+          exit();
+        }
+      });
+      return (
+        <Box flexDirection="column" padding={1} borderStyle="round" borderColor="cyan">
+          <Box marginBottom={1}>
+            <Text bold color="white">
+              FeCode Activity Indicator Preview
+            </Text>
+          </Box>
+          <ThinkingIndicator isActive={true} activity="thinking" elapsedMs={2400} shimmerPhaseOffsetMs={0} />
+          <ThinkingIndicator isActive={true} activity="searching" detail="App.tsx" elapsedMs={1200} shimmerPhaseOffsetMs={140} />
+          <ThinkingIndicator isActive={true} activity="writing" detail="spinnerUtils.ts" elapsedMs={1800} shimmerPhaseOffsetMs={280} />
+          <ThinkingIndicator isActive={true} activity="running" detail="npm test" elapsedMs={4200} shimmerPhaseOffsetMs={420} />
+          <ThinkingIndicator isActive={true} activity="asking" shimmerPhaseOffsetMs={560} />
+          <Box marginTop={1}>
+            <Text color="gray" dimColor>
+              Press q, Esc, or Ctrl+C to exit
+            </Text>
+          </Box>
+        </Box>
+      );
+    };
+
+    if (!process.stdin.isTTY) {
+      console.error("✗ --preview-spinners requires an interactive terminal (TTY).");
+      process.exit(1);
+    }
+    if (process.stdout.isTTY) {
+      process.stdout.write("\x1b[?25l");
+    }
+    try {
+      const preview = render(<PreviewApp />, { exitOnCtrlC: false });
+      await preview.waitUntilExit();
+    } finally {
+      if (process.stdout.isTTY) {
+        process.stdout.write("\x1b[?25h");
+      }
+    }
+    process.exit(0);
+  }
   let cwd = process.env.INIT_CWD || process.cwd();
 
   // Parse --resume / -r argument

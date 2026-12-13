@@ -32,6 +32,14 @@ import {
   WelcomeView,
   formatCwd,
   getGlobalSpinnerFrame,
+  getActivityDisplayLabel,
+  getActivitySpinnerFrame,
+  getShimmerOffset,
+  interpolateHexColor,
+  getCharShimmerWeight,
+  getShimmerCharStyle,
+  isColorDisabled,
+  resolveActivityState,
   KeymapView,
   ModalChoicePrompt
 } from "./index.js";
@@ -1972,5 +1980,88 @@ describe("getRiskColor & telemetry cues", () => {
     ).lastFrame() ?? "";
     expect(frame).toContain("14.2k tokens");
     expect(frame).not.toContain("14200 tokens");
+  });
+});
+
+describe("Activity Indicator Presets & Shimmer", () => {
+  it("resolves semantic activity states from live context signals", () => {
+    expect(resolveActivityState({ hasModal: true, isThinking: true, activeToolName: "edit_file" })).toBe("asking");
+    expect(resolveActivityState({ activeToolName: "read_file" })).toBe("searching");
+    expect(resolveActivityState({ activeToolName: "write_file" })).toBe("writing");
+    expect(resolveActivityState({ activeToolName: "execute_command" })).toBe("running");
+    expect(resolveActivityState({ isThinking: true })).toBe("thinking");
+    expect(resolveActivityState({})).toBe("working");
+  });
+
+  it("computes deterministic per-state frames and shimmer offsets", () => {
+    expect(getActivitySpinnerFrame("thinking", 0)).toBe("·");
+    expect(getActivitySpinnerFrame("thinking", 140)).toBe("✢");
+    expect(getActivitySpinnerFrame("searching", 0)).toBe("◜");
+    expect(getActivitySpinnerFrame("writing", 0)).toBe("╴");
+    expect(getActivitySpinnerFrame("writing", 390)).toBe("≡");
+    expect(getActivitySpinnerFrame("running", 0)).toBe("⣾");
+    expect(getActivitySpinnerFrame("asking", 0)).toBe("?");
+    expect(getShimmerOffset(10, 0, 55)).toBe(-2);
+    expect(getShimmerOffset(10, 165, 55)).toBe(1);
+    expect(getShimmerOffset(0, 100, 55)).toBe(-1);
+
+    // Cosine gradient & RGB interpolation checks
+    expect(interpolateHexColor("#000000", "#ffffff", 0)).toBe("#000000");
+    expect(interpolateHexColor("#000000", "#ffffff", 1)).toBe("#ffffff");
+    expect(interpolateHexColor("#000000", "#ffffff", 0.5)).toBe("#808080");
+    expect(getCharShimmerWeight(0, 0, 0)).toBe(0);
+    const midStyle = getShimmerCharStyle(10, 4, "#DDD6FE", 800, 0);
+    expect(midStyle.color).toMatch(/^#[0-9a-fA-F]{6}$/);
+  });
+
+  it("renders all five activity presets cleanly with optional detail and reduced motion", () => {
+    const cases = [
+      { activity: "thinking", expected: "Thinking…" },
+      { activity: "searching", expected: "Searching…" },
+      { activity: "writing", expected: "Writing…" },
+      { activity: "running", expected: "Running code…" },
+      { activity: "asking", expected: "Asking you…" }
+    ] as const;
+
+    for (const c of cases) {
+      const frame =
+        render(<ThinkingIndicator isActive={true} activity={c.activity} />).lastFrame() ?? "";
+      expect(frame).toContain(c.expected);
+    }
+
+    const detailFrame =
+      render(
+        <ThinkingIndicator isActive={true} activity="writing" detail="spinnerUtils.ts" />
+      ).lastFrame() ?? "";
+    expect(detailFrame).toContain("Writing…");
+    expect(detailFrame).toContain("spinnerUtils.ts");
+
+    const prev = process.env.FE_REDUCED_MOTION;
+    process.env.FE_REDUCED_MOTION = "1";
+    try {
+      const reducedFrame =
+        render(<ThinkingIndicator isActive={true} activity="writing" />).lastFrame() ?? "";
+      expect(reducedFrame).toContain("● Writing…");
+    } finally {
+      if (prev === undefined) delete process.env.FE_REDUCED_MOTION;
+      else process.env.FE_REDUCED_MOTION = prev;
+    }
+
+    const prevColor = process.env.NO_COLOR;
+    process.env.NO_COLOR = "1";
+    try {
+      expect(isColorDisabled()).toBe(true);
+      const monoFrame =
+        render(<ThinkingIndicator isActive={true} activity="thinking" elapsedMs={2600} />).lastFrame() ?? "";
+      expect(monoFrame).toContain("Analyzing context…");
+    } finally {
+      if (prevColor === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = prevColor;
+    }
+
+    expect(getActivityDisplayLabel("thinking", 0)).toBe("Thinking…");
+    expect(getActivityDisplayLabel("thinking", 2600)).toBe("Analyzing context…");
+    expect(getActivityDisplayLabel("thinking", 5100)).toBe("Planning next step…");
+    expect(getActivityDisplayLabel("thinking", 5100, "Custom")).toBe("Custom");
   });
 });
