@@ -1,6 +1,7 @@
 import React from "react";
 import { Box, Text } from "ink";
 import { ModalChoicePrompt } from "./ModalChoicePrompt.js";
+import { getRiskColor } from "./toolBadgingUtils.js";
 
 export interface ResumeViewProps {
   runId: string;
@@ -27,21 +28,6 @@ export const ResumeView: React.FC<ResumeViewProps> = ({
   onChange,
   onSubmit
 }) => {
-  const getRiskColor = (risk: string) => {
-    switch (risk.toLowerCase()) {
-      case "critical":
-        return "red";
-      case "elevated":
-      case "high":
-        return "yellow";
-      case "low":
-        return "green";
-      case "normal":
-      default:
-        return "cyan";
-    }
-  };
-
   return (
     <Box
       flexDirection="column"

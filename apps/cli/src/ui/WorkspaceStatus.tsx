@@ -2,6 +2,7 @@ import React from "react";
 import { Box, Text } from "ink";
 import { formatCwd } from "./pathUtils.js";
 import { symbols } from "./symbols.js";
+import { getRiskColor } from "./toolBadgingUtils.js";
 
 export interface WorkspaceStatusProps {
   cwd?: string;
@@ -56,21 +57,6 @@ export const WorkspaceStatus: React.FC<WorkspaceStatusProps> = ({
       </Box>
     );
   }
-
-  const getRiskColor = (risk: string) => {
-    switch (risk.toLowerCase()) {
-      case "critical":
-        return "red";
-      case "elevated":
-      case "high":
-        return "yellow";
-      case "low":
-        return "green";
-      case "normal":
-      default:
-        return "cyan";
-    }
-  };
 
   return (
     <Box

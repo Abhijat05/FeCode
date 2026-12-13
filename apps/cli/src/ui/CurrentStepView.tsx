@@ -1,5 +1,6 @@
 import React from "react";
 import { Box, Text } from "ink";
+import { getRiskColor } from "./toolBadgingUtils.js";
 import { symbols } from "./symbols.js";
 import { getToolBadgeInfo, formatCompactToolInvocation } from "./toolBadgingUtils.js";
 import { useGlobalSpinner } from "./spinnerUtils.js";
@@ -34,21 +35,6 @@ export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
   if (!title && !toolName && !command) {
     return null;
   }
-
-  const getRiskColor = (risk: string) => {
-    switch (risk.toLowerCase()) {
-      case "critical":
-        return "red";
-      case "elevated":
-      case "high":
-        return "yellow";
-      case "low":
-        return "green";
-      case "normal":
-      default:
-        return "cyan";
-    }
-  };
 
   const stepPrefix =
     stepOrder !== undefined && totalSteps !== undefined

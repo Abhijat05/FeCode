@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Box, Text, useInput } from "ink";
-import { getToolBadgeInfo } from "./toolBadgingUtils.js";
+import { getToolBadgeInfo, getRiskColor } from "./toolBadgingUtils.js";
 import { symbols } from "./symbols.js";
 
 export interface ChangeReviewItem {
@@ -215,21 +215,6 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
       case "tool_permission":
       default:
         return "⚠ Run tool";
-    }
-  };
-
-  const getRiskColor = (risk: string) => {
-    switch (risk.toLowerCase()) {
-      case "critical":
-        return "red";
-      case "elevated":
-      case "high":
-        return "yellow";
-      case "low":
-        return "green";
-      case "normal":
-      default:
-        return "cyan";
     }
   };
 

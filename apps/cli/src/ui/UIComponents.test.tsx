@@ -35,6 +35,7 @@ import {
   ModalChoicePrompt
 } from "./index.js";
 import type { CommandDef } from "../commands.js";
+import { getRiskColor } from "./toolBadgingUtils.js";
 
 describe("ThinkingBlock", () => {
   it("renders thinking summary with duration and token count", () => {
@@ -1925,5 +1926,36 @@ describe("ModalChoicePrompt", () => {
     await new Promise((r) => setTimeout(r, 40));
     expect(submitted).toBe("c");
     unmount();
+  });
+});
+
+describe("getRiskColor & telemetry cues", () => {
+  it("maps risk levels consistently to semantic terminal colors", () => {
+    expect(getRiskColor("critical")).toBe("red");
+    expect(getRiskColor("HIGH")).toBe("yellow");
+    expect(getRiskColor("elevated")).toBe("yellow");
+    expect(getRiskColor("low")).toBe("green");
+    expect(getRiskColor("normal")).toBe("cyan");
+    expect(getRiskColor(undefined)).toBe("cyan");
+  });
+
+  it("renders non-color warning and critical prefixes in StatusBar token telemetry", () => {
+    const warnFrame = render(
+      <StatusBar
+        status="idle"
+        isGenerating={false}
+        tokenTelemetry={{ currentTokens: 70_000, contextLimit: 100_000 }}
+      />
+    ).lastFrame() ?? "";
+    expect(warnFrame).toContain("⚠ 70.0k/100k tokens (70%)");
+
+    const critFrame = render(
+      <StatusBar
+        status="idle"
+        isGenerating={false}
+        tokenTelemetry={{ currentTokens: 90_000, contextLimit: 100_000 }}
+      />
+    ).lastFrame() ?? "";
+    expect(critFrame).toContain("! 90.0k/100k tokens (90%)");
   });
 });

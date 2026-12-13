@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Box, Text, useInput } from "ink";
 import { symbols } from "./symbols.js";
+import { getRiskColor } from "./toolBadgingUtils.js";
 
 export interface DiagnosticsViewProps {
   summary?: {
@@ -181,7 +182,9 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
       {summary.initialRiskLevel && (
         <Box marginTop={0}>
           <Text color="gray">Initial Risk: </Text>
-          <Text color="yellow">{summary.initialRiskLevel.toUpperCase()}</Text>
+          <Text color={getRiskColor(summary.initialRiskLevel)}>
+            {summary.initialRiskLevel.toUpperCase()}
+          </Text>
         </Box>
       )}
 

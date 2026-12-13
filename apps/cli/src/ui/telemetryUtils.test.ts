@@ -84,9 +84,11 @@ describe("telemetryUtils", () => {
     it("colors warning yellow at >= 65% and red at >= 85%", () => {
       const yellow = formatTokenTelemetry(70000, 100000, "wide");
       expect(yellow.color).toBe("yellow");
+      expect(yellow.text).toMatch(/^⚠ /);
 
       const red = formatTokenTelemetry(90000, 100000, "wide");
       expect(red.color).toBe("red");
+      expect(red.text).toMatch(/^! /);
     });
 
     it("colors gray when 0 tokens", () => {

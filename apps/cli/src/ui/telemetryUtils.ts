@@ -69,6 +69,14 @@ export function formatTokenTelemetry(
     text = "";
   }
 
+  if (text) {
+    if (percent >= 85) {
+      text = `! ${text}`;
+    } else if (percent >= 65) {
+      text = `⚠ ${text}`;
+    }
+  }
+
   return { text, percent, color };
 }
 

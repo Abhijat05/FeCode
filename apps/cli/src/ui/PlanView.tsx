@@ -3,6 +3,7 @@ import { Box, Text, useInput } from "ink";
 import { symbols } from "./symbols.js";
 import { PlanStep } from "./PlanStep.js";
 import { ProgressBar } from "./ProgressBar.js";
+import { getRiskColor } from "./toolBadgingUtils.js";
 
 export interface PlanStepItem {
   stepId: string;
@@ -129,21 +130,6 @@ export const PlanView: React.FC<PlanViewProps> = ({
   const total = totalCount ?? steps.length;
   const completed =
     completedCount ?? steps.filter((s) => s.status === "completed").length;
-
-  const getRiskColor = (risk: string) => {
-    switch (risk.toLowerCase()) {
-      case "critical":
-        return "red";
-      case "elevated":
-      case "high":
-        return "yellow";
-      case "low":
-        return "green";
-      case "normal":
-      default:
-        return "cyan";
-    }
-  };
 
   return (
     <Box

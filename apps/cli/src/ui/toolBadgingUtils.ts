@@ -57,3 +57,21 @@ export function formatCompactToolInvocation(
   if (!arg) return toolName;
   return `${toolName}(${arg})`;
 }
+
+/**
+ * Maps a risk level string to a semantic Ink terminal color token.
+ */
+export function getRiskColor(risk?: string): string {
+  switch ((risk || "normal").toLowerCase()) {
+    case "critical":
+      return "red";
+    case "elevated":
+    case "high":
+      return "yellow";
+    case "low":
+      return "green";
+    case "normal":
+    default:
+      return "cyan";
+  }
+}
