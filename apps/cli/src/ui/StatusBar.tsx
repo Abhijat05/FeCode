@@ -73,7 +73,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
     if (exitPending) {
       return (
         <Text color="yellow" bold>
-          ⚠ Exit requested
+          {symbols.warning} Exit requested
         </Text>
       );
     }
@@ -99,7 +99,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         );
       }
       if (status === "awaiting_step_approval") {
-        return <Text color="yellow">⚠ Waiting for Approval ({stepText})</Text>;
+        return <Text color="yellow">{symbols.warning} Waiting for Approval ({stepText})</Text>;
       }
       if (status === "verifying") {
         return (
@@ -109,7 +109,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         );
       }
       if (status === "blocked") {
-        return <Text color="red">! Blocked at {stepText}</Text>;
+        return <Text color="red">{symbols.alert} Blocked at {stepText}</Text>;
       }
     }
 
@@ -122,24 +122,24 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       case "planning":
         return <Text color="cyan">{spinner}Generating task plan...</Text>;
       case "awaiting_plan_approval":
-        return <Text color="yellow">⚠ Plan approval required</Text>;
+        return <Text color="yellow">{symbols.warning} Plan approval required</Text>;
       case "awaiting_step_approval":
-        return <Text color="yellow">⚠ Step approval required</Text>;
+        return <Text color="yellow">{symbols.warning} Step approval required</Text>;
       case "verifying":
         return <Text color="cyan">{spinner}Verifying changes...</Text>;
       case "recovering":
         return <Text color="yellow">{spinner}Performing recovery...</Text>;
       case "blocked":
-        return <Text color="red">! Plan execution blocked</Text>;
+        return <Text color="red">{symbols.alert} Plan execution blocked</Text>;
       case "completed":
-        return <Text color="green">✓ Task completed</Text>;
+        return <Text color="green">{symbols.check} Task completed</Text>;
       case "failed":
-        return <Text color="red">✗ Task failed</Text>;
+        return <Text color="red">{symbols.fail} Task failed</Text>;
       case "cancelled":
-        return <Text color="gray">⊘ Task cancelled</Text>;
+        return <Text color="gray">{symbols.cancelled} Task cancelled</Text>;
       case "idle":
       default:
-        return <Text color="gray">○ Ready for task</Text>;
+        return <Text color="gray">{symbols.circle} Ready for task</Text>;
     }
   };
 
@@ -321,7 +321,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         <Box flexShrink={1}>{renderStatusText()}</Box>
         {telemetry && telemetry.text ? (
           <Box marginLeft={2} flexShrink={0}>
-            <Text color="gray">│ </Text>
+            <Text color="gray">{symbols.rail} </Text>
             <Text color={telemetry.color} bold={telemetry.percent >= 85}>
               {telemetry.text}
             </Text>

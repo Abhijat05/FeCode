@@ -91,8 +91,8 @@ export const ToolExecutionCard: React.FC<ToolExecutionCardProps> = ({ toolCall }
   return (
     <Box flexDirection="row" marginY={0}>
       <Box marginRight={1}>
-        {isSuccess && <Text color="green">✓</Text>}
-        {isError && <Text color="red">✗</Text>}
+        {isSuccess && <Text color="green">{symbols.check}</Text>}
+        {isError && <Text color="red">{symbols.fail}</Text>}
         {isRunning && <Text color="cyan">{symbols.play}</Text>}
       </Box>
 
@@ -225,7 +225,7 @@ export const ToolExecutionGroup: React.FC<ToolExecutionGroupProps> = ({
         {explorationSummary && (
           <Box flexDirection="row">
             <Text color="gray">│ </Text>
-            <Box marginRight={1}><Text color="green">✓</Text></Box>
+            <Box marginRight={1}><Text color="green">{symbols.check}</Text></Box>
             <Box marginRight={1}><Text color="cyan" bold>Explored</Text></Box>
             <Box marginRight={1}><Text color="white">{explorationSummary.description}</Text></Box>
             {explorationSummary.totalDurationMs > 0 && (

@@ -1,6 +1,7 @@
 import React from "react";
 import { Box, Text } from "ink";
 import { ModalChoicePrompt } from "./ModalChoicePrompt.js";
+import { symbols } from "./symbols.js";
 
 export interface RecoveryStepItem {
   title: string;
@@ -69,10 +70,10 @@ export const RecoveryView: React.FC<RecoveryViewProps> = ({
                 }
               >
                 {s.status === "completed"
-                  ? "✓"
+                  ? symbols.check
                   : s.status === "failed"
-                    ? "✗"
-                    : "●"}{" "}
+                    ? symbols.fail
+                    : symbols.dot}{" "}
               </Text>
               <Text color="white">{s.title}</Text>
             </Box>
@@ -161,14 +162,14 @@ export const RecoveryView: React.FC<RecoveryViewProps> = ({
       {outcome?.toUpperCase() === "STILL_BLOCKED" && (
         <Box flexDirection="column" marginTop={1}>
           <Text color="red">
-            ⚠ Recovery still blocked.
+            {symbols.warning} Recovery still blocked.
           </Text>
           {blockers.length > 0 && (
             <Box flexDirection="column" marginTop={0}>
               <Text color="gray">Blockers:</Text>
               {blockers.map((b, i) => (
                 <Text key={`rec-b-${i}`} color="red">
-                  {"  "}• {b}
+                  {"  "}{symbols.bullet} {b}
                 </Text>
               ))}
             </Box>

@@ -103,7 +103,7 @@ export const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({
   return (
     <Box
       flexDirection="column"
-      borderStyle="single"
+      borderStyle="round"
       borderColor="gray"
       paddingX={1}
       marginY={1}

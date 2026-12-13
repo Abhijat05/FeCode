@@ -1,5 +1,7 @@
 import React from "react";
 import { Box, Text } from "ink";
+import { symbols } from "./symbols.js";
+import { getRiskColor } from "./toolBadgingUtils.js";
 
 export interface RiskNoticeProps {
   level?: "low" | "normal" | "elevated" | "high" | "critical" | string;
@@ -16,33 +18,18 @@ export const RiskNotice: React.FC<RiskNoticeProps> = ({
   requiresExplicitApproval,
   affectedFilesCount
 }) => {
-  const normLevel = level.toLowerCase();
-
-  const getBorderColor = () => {
-    switch (normLevel) {
-      case "critical":
-        return "red";
-      case "high":
-      case "elevated":
-        return "yellow";
-      case "low":
-        return "green";
-      case "normal":
-      default:
-        return "cyan";
-    }
-  };
+  const borderColor = getRiskColor(level);
 
   return (
     <Box
       flexDirection="column"
-      borderStyle="single"
-      borderColor={getBorderColor()}
+      borderStyle="round"
+      borderColor={borderColor}
       paddingX={1}
       marginY={1}
     >
       <Box>
-        <Text bold color={getBorderColor()}>
+        <Text bold color={borderColor}>
           Risk: {level.toUpperCase()}
         </Text>
       </Box>
@@ -52,7 +39,7 @@ export const RiskNotice: React.FC<RiskNoticeProps> = ({
           <Text color="gray">Reasons:</Text>
           {reasons.map((r, i) => (
             <Text key={`reason-${i}`} color="white">
-              {"  "}• {r}
+              {"  "}{symbols.bullet} {r}
             </Text>
           ))}
         </Box>

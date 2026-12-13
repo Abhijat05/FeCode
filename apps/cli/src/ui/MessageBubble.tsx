@@ -398,7 +398,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 <Text color="cyan" dimColor>│ </Text>
                 {errIdx === 0 ? (
                   <Text>
-                    <Text bold color="red">✗ Error: </Text>
+                    <Text bold color="red">{symbols.fail} Error: </Text>
                     <Text color="red" wrap="wrap">{cleanLine}</Text>
                   </Text>
                 ) : (

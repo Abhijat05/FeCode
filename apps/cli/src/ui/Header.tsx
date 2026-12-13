@@ -90,15 +90,15 @@ export const Header: React.FC<HeaderProps> = ({
 
   const branchDisplay = gitBranch ? (
     <Text>
-      <Text color="gray">⎇ </Text>
+      <Text color="gray">{symbols.branch} </Text>
       <Text color="cyan">{gitBranch}</Text>
       {compactGit ? (
         <Text color={isGitClean ? "green" : "yellow"} bold>
-          {" "}{isGitClean ? "✓" : "●"}
+          {" "}{isGitClean ? symbols.check : symbols.dot}
         </Text>
       ) : (
         <>
-          <Text color="gray"> ● </Text>
+          <Text color="gray"> {symbols.dot} </Text>
           <Text color={isGitClean ? "green" : "yellow"}>
             {isGitClean ? "clean" : "modified"}
           </Text>

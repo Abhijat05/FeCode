@@ -75,7 +75,7 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
     return (
       <Box
         flexDirection="column"
-        borderStyle="single"
+        borderStyle="round"
         borderColor="magenta"
         paddingX={1}
         marginY={1}
@@ -105,7 +105,7 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
     return (
       <Box
         flexDirection="column"
-        borderStyle="single"
+        borderStyle="round"
         borderColor="gray"
         paddingX={1}
         marginY={1}
@@ -127,7 +127,7 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
   return (
     <Box
       flexDirection="column"
-      borderStyle="single"
+      borderStyle="round"
       borderColor="magenta"
       paddingX={1}
       marginY={1}

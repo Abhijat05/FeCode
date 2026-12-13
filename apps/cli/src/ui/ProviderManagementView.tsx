@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Box, Text, useInput } from "ink";
+import { symbols } from "./symbols.js";
 import type {
   StoredProviderProfile,
   ProviderProfileStore,
@@ -791,7 +792,7 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
 
         {formError && (
           <Box marginY={0}>
-            <Text color="red">⚠ {formError}</Text>
+            <Text color="red">{symbols.warning} {formError}</Text>
           </Box>
         )}
 
@@ -929,7 +930,7 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
                     {discoveryError && (
                       <Box marginTop={0}>
                         <Text color="yellow">
-                          ⚠ Fallback models in use: {discoveryError}
+                          {symbols.warning} Fallback models in use: {discoveryError}
                         </Text>
                       </Box>
                     )}
@@ -981,7 +982,7 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
       >
         <Box marginBottom={0}>
           <Text bold color={isTesting ? "cyan" : testResult?.success ? "green" : "red"}>
-            {isTesting ? "Testing Connection..." : testResult?.success ? "✓ Connection Successful" : "✗ Connection Failed"}
+            {isTesting ? "Testing Connection..." : testResult?.success ? `${symbols.check} Connection Successful` : `${symbols.fail} Connection Failed`}
           </Text>
         </Box>
 
@@ -995,13 +996,13 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
           <Box flexDirection="column" marginY={0}>
             <Box>
               <Text color={testResult.steps.authentication === "success" ? "green" : "red"}>
-                {testResult.steps.authentication === "success" ? "✓ " : "✗ "}
+                {testResult.steps.authentication === "success" ? `${symbols.check} ` : `${symbols.fail} `}
               </Text>
               <Text color="white">Authentication: {testResult.steps.authentication}</Text>
             </Box>
             <Box>
               <Text color={testResult.steps.modelAvailable === "success" ? "green" : "red"}>
-                {testResult.steps.modelAvailable === "success" ? "✓ " : "✗ "}
+                {testResult.steps.modelAvailable === "success" ? `${symbols.check} ` : `${symbols.fail} `}
               </Text>
               <Text color="white">Model Availability: {testResult.steps.modelAvailable}</Text>
             </Box>

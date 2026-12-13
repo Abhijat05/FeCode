@@ -43,7 +43,7 @@ export const WorkspaceStatus: React.FC<WorkspaceStatusProps> = ({
     return (
       <Box
         flexDirection="column"
-        borderStyle="single"
+        borderStyle="round"
         borderColor="gray"
         paddingX={1}
         marginY={1}
@@ -61,7 +61,7 @@ export const WorkspaceStatus: React.FC<WorkspaceStatusProps> = ({
   return (
     <Box
       flexDirection="column"
-      borderStyle="single"
+      borderStyle="round"
       borderColor="gray"
       paddingX={1}
       marginY={1}
@@ -85,9 +85,9 @@ export const WorkspaceStatus: React.FC<WorkspaceStatusProps> = ({
 
             {branch !== undefined && (
         <Box marginTop={0}>
-          <Text color="cyan">⎇ {branch || "(detached / none)"} </Text>
+          <Text color="cyan">{symbols.branch} {branch || "(detached / none)"} </Text>
           <Text color={isClean ? "green" : "yellow"}>
-            {isClean ? "✓ clean" : "● modified"}
+            {isClean ? `${symbols.check} clean` : `${symbols.dot} modified`}
           </Text>
         </Box>
       )}

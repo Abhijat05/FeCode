@@ -17,6 +17,10 @@ describe("Terminal symbols design system (symbols.ts)", () => {
     expect(symbols.cancelled).toBe("⊘");
     expect(symbols.bullet).toBe("•");
     expect(symbols.ellipsis).toBe("…");
+    expect(symbols.check).toBe("✓");
+    expect(symbols.fail).toBe("✗");
+    expect(symbols.alert).toBe("!");
+    expect(symbols.branch).toBe("⎇");
   });
 
   it("contains zero graphic color emojis", () => {

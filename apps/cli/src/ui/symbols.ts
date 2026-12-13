@@ -30,7 +30,15 @@ export const symbols = Object.freeze({
   /** Bullet for lists and metadata */
   bullet: "•",
   /** Streaming / thinking ellipsis */
-  ellipsis: "…"
+  ellipsis: "…",
+  /** Compact checkmark (inline/status messages) */
+  check: "✓",
+  /** Compact cross mark (inline/status messages) */
+  fail: "✗",
+  /** High-urgency alert marker */
+  alert: "!",
+  /** Git branch glyph */
+  branch: "⎇"
 } as const);
 
 export type SymbolName = keyof typeof symbols;

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Box, Text, useInput } from "ink";
 import { truncateText } from "./AppShell.js";
+import { symbols } from "./symbols.js";
 
 export interface HistoricalRunItem {
   runId: string;
@@ -34,7 +35,7 @@ export const RunHistoryView: React.FC<RunHistoryViewProps> = ({
     return (
       <Box
         flexDirection="column"
-        borderStyle="single"
+        borderStyle="round"
         borderColor="cyan"
         paddingX={1}
         marginY={1}
@@ -51,18 +52,18 @@ export const RunHistoryView: React.FC<RunHistoryViewProps> = ({
     switch (status.toLowerCase()) {
       case "completed":
       case "done":
-        return <Text color="green">✓ DONE</Text>;
+        return <Text color="green">{symbols.check} DONE</Text>;
       case "failed":
       case "error":
-        return <Text color="red">✗ FAILED</Text>;
+        return <Text color="red">{symbols.fail} FAILED</Text>;
       case "cancelled":
       case "cancel":
-        return <Text color="gray">⊘ CANCEL</Text>;
+        return <Text color="gray">{symbols.cancelled} CANCEL</Text>;
       case "running":
       case "executing":
-        return <Text color="yellow">● RUNNING</Text>;
+        return <Text color="yellow">{symbols.dot} RUNNING</Text>;
       case "blocked":
-        return <Text color="red">! BLOCKED</Text>;
+        return <Text color="red">{symbols.alert} BLOCKED</Text>;
       default:
         return <Text color="gray">○ {status.toUpperCase()}</Text>;
     }
