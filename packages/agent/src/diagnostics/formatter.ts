@@ -10,6 +10,47 @@ export function formatRunDiagnostics(summary: RunSummary): string {
   lines.push(`Run: ${summary.runId}`);
   lines.push(`Status: ${summary.finalStatus}`);
   lines.push(`Duration: ${durationSec}`);
+  if (summary.providerId || summary.lastUsedProvider || summary.modelName) {
+    const providerLabel = summary.providerId || summary.lastUsedProvider || "unknown";
+    const modelLabel = summary.modelName ? ` (${summary.modelName})` : "";
+    lines.push(`Provider: ${providerLabel}${modelLabel}`);
+  }
+
+  if (
+    summary.totalModelRequests !== undefined ||
+    summary.tokenUsage !== undefined ||
+    summary.fallbackCount !== undefined
+  ) {
+    lines.push("");
+    lines.push("Model Telemetry:");
+    if (summary.totalModelRequests !== undefined) {
+      lines.push(
+        `  requests: ${summary.totalModelRequests} | retries: ${summary.totalModelRetries ?? 0} | fallbacks: ${summary.fallbackCount ?? 0}`
+      );
+    }
+    if (summary.averageTtftMs !== undefined || summary.averageModelDurationMs !== undefined) {
+      const ttftLabel =
+        summary.averageTtftMs !== undefined ? `${summary.averageTtftMs}ms` : "n/a";
+      const durLabel =
+        summary.averageModelDurationMs !== undefined ? `${summary.averageModelDurationMs}ms` : "n/a";
+      lines.push(`  avg TTFT: ${ttftLabel} | avg request duration: ${durLabel}`);
+    }
+    if (summary.tokenUsage) {
+      const tu = summary.tokenUsage;
+      const parts: string[] = [
+        `in=${tu.inputTokens ?? 0}`,
+        `out=${tu.outputTokens ?? 0}`,
+        `total=${tu.totalTokens ?? (tu.inputTokens ?? 0) + (tu.outputTokens ?? 0)}`
+      ];
+      if (tu.cachedTokens !== undefined) {
+        parts.push(`cached=${tu.cachedTokens}`);
+      }
+      if (tu.reasoningTokens !== undefined) {
+        parts.push(`reasoning=${tu.reasoningTokens}`);
+      }
+      lines.push(`  tokens:   ${parts.join(" | ")}`);
+    }
+  }
 
   if (summary.failureReason || summary.failureCode) {
     lines.push(

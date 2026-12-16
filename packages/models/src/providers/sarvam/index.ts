@@ -38,6 +38,10 @@ export class SarvamModelProvider implements ModelProvider {
 
   public readonly capabilities: ModelCapabilities;
 
+  public getLastRetryCount(): number {
+    return this.delegate.getLastRetryCount();
+  }
+
   constructor(options: SarvamProviderOptions = {}) {
     const rawBaseUrl =
       sanitizeBaseUrl(

@@ -362,4 +362,74 @@ describe("OpenAIModelProvider (offline unit tests)", () => {
     const err = (lastEvent as { error: Error }).error;
     expect(err.message.toLowerCase()).toMatch(/stalled|timed out/);
   });
+
+  it("configures underlying OpenAI SDK with maxRetries: 0 to avoid nested retries and captures cached/reasoning tokens", async () => {
+    const defaultClientProvider = new OpenAIModelProvider({
+      apiKey: "test-key",
+      model: "gpt-4o",
+      maxRetries: 3
+    });
+    expect(
+      (defaultClientProvider as unknown as { client: { maxRetries: number } }).client.maxRetries
+    ).toBe(0);
+
+    let capturedBody: Record<string, unknown> | undefined;
+    let createCalls = 0;
+    const mockClient = {
+      chat: {
+        completions: {
+          create: vi.fn(async (body: Record<string, unknown>) => {
+            createCalls++;
+            capturedBody = body;
+            if (createCalls === 1) {
+              throw Object.assign(new Error("Temporary 503"), { status: 503 });
+            }
+            return (async function* () {
+              yield {
+                choices: [{ delta: { content: "Ok" } }],
+                usage: {
+                  prompt_tokens: 40,
+                  completion_tokens: 15,
+                  total_tokens: 55,
+                  prompt_tokens_details: { cached_tokens: 20 },
+                  completion_tokens_details: { reasoning_tokens: 7 }
+                }
+              };
+            })();
+          })
+        }
+      }
+    } as unknown as OpenAI;
+
+    const provider = new OpenAIModelProvider({
+      apiKey: "test-key",
+      model: "o3-mini",
+      reasoningEffort: "low",
+      maxRetries: 2,
+      retryDelayMs: 1,
+      client: mockClient
+    });
+
+    const events: ModelEvent[] = [];
+    for await (const ev of provider.generate({ messages: [{ role: "user", content: "Hi" }] })) {
+      events.push(ev);
+    }
+
+    expect(createCalls).toBe(2);
+    expect(provider.getLastRetryCount()).toBe(1);
+    expect(capturedBody?.reasoning_effort).toBe("low");
+    expect(events).toEqual([
+      { type: "text_delta", content: "Ok" },
+      {
+        type: "completed",
+        usage: {
+          inputTokens: 40,
+          outputTokens: 15,
+          totalTokens: 55,
+          cachedTokens: 20,
+          reasoningTokens: 7
+        }
+      }
+    ]);
+  });
 });

@@ -1,6 +1,8 @@
 import type { AgentRunStatus, AgentRunTransition } from "../run/types.js";
 import type { TaskRiskLevel, TaskRiskAssessment } from "../policy/types.js";
+import type { TokenUsage } from "@fecode/models";
 import type {
+  ModelRequestDiagnosticRecord,
   ToolDiagnosticRecord,
   CommandDiagnosticRecord,
   RecoveryDiagnosticRecord,
@@ -142,6 +144,16 @@ export interface DurableRunRecord {
   lastHandoffReason?: string;
   lastHandoffDurationMs?: number;
   lastHandoffCheckpointId?: string;
+  providerId?: string;
+  modelName?: string;
+  tokenUsage?: TokenUsage;
+  modelRequests?: ModelRequestDiagnosticRecord[];
+  totalModelRequests?: number;
+  totalModelRetries?: number;
+  averageTtftMs?: number;
+  averageModelDurationMs?: number;
+  fallbackCount?: number;
+  lastUsedProvider?: string;
 }
 
 export interface RunHistoryStoreOptions {

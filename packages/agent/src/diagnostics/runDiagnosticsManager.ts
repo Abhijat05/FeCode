@@ -1,8 +1,10 @@
 import type { AgentEvent } from "../index.js";
 import type { AgentRunTransition } from "../run/types.js";
 import type { TaskRiskLevel } from "../policy/types.js";
+import type { TokenUsage } from "@fecode/models";
 import type {
   FallbackDiagnosticRecord,
+  ModelRequestDiagnosticRecord,
   ProviderAttemptDiagnosticRecord,
   RunDiagnosticsManager,
   RunDiagnosticsManagerOptions,
@@ -556,6 +558,66 @@ export class DefaultRunDiagnosticsManager implements RunDiagnosticsManager {
     } else {
       summary.providerAttempts.push(sanitized);
     }
+  }
+
+  public recordModelRequest(
+    runId: string,
+    record: ModelRequestDiagnosticRecord
+  ): void {
+    const summary = this.runSummaries.get(runId);
+    if (!summary) return;
+
+    if (!summary.modelRequests) {
+      summary.modelRequests = [];
+    }
+
+    const sanitized: ModelRequestDiagnosticRecord = {
+      ...record,
+      error: record.error ? sanitizeString(record.error) : undefined,
+      usage: record.usage ? { ...record.usage } : undefined
+    };
+
+    const existingIdx = summary.modelRequests.findIndex((r) => r.id === record.id);
+    if (existingIdx >= 0) {
+      summary.modelRequests[existingIdx] = sanitized;
+    } else {
+      summary.modelRequests.push(sanitized);
+    }
+
+    summary.providerId = sanitized.providerId;
+    if (sanitized.model) {
+      summary.modelName = sanitized.model;
+    }
+    summary.lastUsedProvider = sanitized.providerId;
+    summary.totalModelRequests = summary.modelRequests.length;
+    summary.totalModelRetries = summary.modelRequests.reduce(
+      (acc, req) => acc + (req.retryCount || 0),
+      0
+    );
+
+    const ttftValues = summary.modelRequests
+      .map((req) => req.ttftMs)
+      .filter((val): val is number => typeof val === "number");
+    if (ttftValues.length > 0) {
+      summary.averageTtftMs = Math.round(
+        ttftValues.reduce((acc, v) => acc + v, 0) / ttftValues.length
+      );
+    }
+
+    const durationValues = summary.modelRequests
+      .map((req) => req.durationMs)
+      .filter((val): val is number => typeof val === "number");
+    if (durationValues.length > 0) {
+      summary.averageModelDurationMs = Math.round(
+        durationValues.reduce((acc, v) => acc + v, 0) / durationValues.length
+      );
+    }
+  }
+
+  public recordTokenUsage(runId: string, usage: TokenUsage): void {
+    const summary = this.runSummaries.get(runId);
+    if (!summary) return;
+    summary.tokenUsage = { ...usage };
   }
 
   public recordToolStart(

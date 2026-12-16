@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
+import os from "node:os";
+import path from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
 import { DefaultRunDiagnosticsManager } from "./runDiagnosticsManager.js";
+import { formatRunDiagnostics } from "./formatter.js";
+import { AgentRuntime } from "../runtime.js";
+import { DefaultRunHistoryStore } from "../history/runHistoryStore.js";
+import type { ModelEvent, ModelProvider } from "@fecode/models";
 
 describe("DefaultRunDiagnosticsManager — Phase 5M", () => {
   it("tracks a full run record lifecycle with timing and metadata", () => {
@@ -138,5 +145,82 @@ describe("DefaultRunDiagnosticsManager — Phase 5M", () => {
     expect(summary?.fallbackEvents?.[0].toProvider).toBe("openai");
     expect(summary?.fallbackEvents?.[0].reason).not.toContain("sk-abcdef1234567890abcdef12");
     expect(summary?.fallbackEvents?.[0].reason).toContain("[REDACTED_API_KEY]");
+  });
+
+  it("captures model request TTFT, duration, retry count, and cached/reasoning tokens through runtime & history", async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "fecode-5al-diag-"));
+    try {
+      const diagnosticsManager = new DefaultRunDiagnosticsManager();
+      const historyStore = new DefaultRunHistoryStore({ storageDir: tmpDir });
+      const mockProvider: ModelProvider & { getLastRetryCount(): number } = {
+        id: "gemini",
+        model: "gemini-2.5-flash",
+        capabilities: {
+          streaming: true,
+          toolCalling: true,
+          vision: true,
+          maxContextTokens: 1048576
+        },
+        getLastRetryCount() {
+          return 1;
+        },
+        async *generate(): AsyncIterable<ModelEvent> {
+          await new Promise((r) => setTimeout(r, 10));
+          yield { type: "text_delta", content: "Hello telemetry" };
+          yield {
+            type: "completed",
+            usage: {
+              inputTokens: 120,
+              outputTokens: 30,
+              totalTokens: 150,
+              cachedTokens: 80,
+              reasoningTokens: 12
+            }
+          };
+        }
+      };
+
+      const runtime = new AgentRuntime(mockProvider, {
+        diagnosticsManager,
+        historyStore
+      });
+
+      for await (const _ev of runtime.run({ message: "Test telemetry", cwd: process.cwd() })) {
+        // consume
+      }
+
+      const summary = runtime.getRunSummary();
+      expect(summary?.providerId).toBe("gemini");
+      expect(summary?.modelName).toBe("gemini-2.5-flash");
+      expect(summary?.totalModelRequests).toBe(1);
+      expect(summary?.totalModelRetries).toBe(1);
+      expect(summary?.averageTtftMs).toBeGreaterThanOrEqual(5);
+      expect(summary?.averageModelDurationMs).toBeGreaterThanOrEqual(summary?.averageTtftMs ?? 0);
+      expect(summary?.tokenUsage).toEqual({
+        inputTokens: 120,
+        outputTokens: 30,
+        totalTokens: 150,
+        cachedTokens: 80,
+        reasoningTokens: 12
+      });
+      expect(summary?.modelRequests?.[0].status).toBe("completed");
+      expect(summary?.modelRequests?.[0].ttftMs).toBeGreaterThanOrEqual(5);
+
+      const formatted = formatRunDiagnostics(summary!);
+      expect(formatted).toContain("Provider: gemini (gemini-2.5-flash)");
+      expect(formatted).toContain("Model Telemetry:");
+      expect(formatted).toContain("cached=80");
+      expect(formatted).toContain("reasoning=12");
+
+      const persisted = await historyStore.listRuns();
+      expect(persisted.length).toBe(1);
+      expect(persisted[0].tokenUsage).toEqual(summary?.tokenUsage);
+      expect(persisted[0].totalModelRequests).toBe(1);
+      expect(persisted[0].totalModelRetries).toBe(1);
+      expect(persisted[0].providerId).toBe("gemini");
+      expect(persisted[0].modelName).toBe("gemini-2.5-flash");
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });

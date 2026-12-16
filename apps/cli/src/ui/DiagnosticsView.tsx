@@ -27,6 +27,21 @@ export interface DiagnosticsViewProps {
     commands?: Array<{ command: string; exitCode?: number | null }>;
     files?: { modified?: string[]; created?: string[]; deleted?: string[] };
     lifecycleTransitions?: Array<{ from: string; to: string; reason: string }>;
+    providerId?: string;
+    modelName?: string;
+    lastUsedProvider?: string;
+    totalModelRequests?: number;
+    totalModelRetries?: number;
+    fallbackCount?: number;
+    averageTtftMs?: number;
+    averageModelDurationMs?: number;
+    tokenUsage?: {
+      inputTokens?: number;
+      outputTokens?: number;
+      totalTokens?: number;
+      cachedTokens?: number;
+      reasoningTokens?: number;
+    };
   };
   formattedOutput?: string;
   terminalRows?: number;
@@ -161,6 +176,41 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
           <Text color="gray">Plan Steps: </Text>
           <Text color="white">
             {summary.completedPlanSteps ?? 0}/{summary.totalPlanSteps} completed
+          </Text>
+        </Box>
+      )}
+
+      {(summary.providerId || summary.lastUsedProvider || summary.modelName) && (
+        <Box marginTop={0}>
+          <Text color="gray">Provider: </Text>
+          <Text color="white">
+            {summary.providerId || summary.lastUsedProvider || "unknown"}
+            {summary.modelName ? ` (${summary.modelName})` : ""}
+          </Text>
+        </Box>
+      )}
+
+      {(summary.totalModelRequests !== undefined ||
+        summary.averageTtftMs !== undefined ||
+        summary.averageModelDurationMs !== undefined) && (
+        <Box marginTop={0}>
+          <Text color="gray">Model Timing: </Text>
+          <Text color="white">
+            reqs={summary.totalModelRequests ?? 0}, retries={summary.totalModelRetries ?? 0}, fallbacks={summary.fallbackCount ?? 0}
+            {summary.averageTtftMs !== undefined ? `, avg TTFT=${summary.averageTtftMs}ms` : ""}
+            {summary.averageModelDurationMs !== undefined ? `, avg dur=${summary.averageModelDurationMs}ms` : ""}
+          </Text>
+        </Box>
+      )}
+
+      {summary.tokenUsage && (
+        <Box marginTop={0}>
+          <Text color="gray">Tokens: </Text>
+          <Text color="white">
+            in={summary.tokenUsage.inputTokens ?? 0}, out={summary.tokenUsage.outputTokens ?? 0}, total=
+            {summary.tokenUsage.totalTokens ?? (summary.tokenUsage.inputTokens ?? 0) + (summary.tokenUsage.outputTokens ?? 0)}
+            {summary.tokenUsage.cachedTokens !== undefined ? `, cached=${summary.tokenUsage.cachedTokens}` : ""}
+            {summary.tokenUsage.reasoningTokens !== undefined ? `, reasoning=${summary.tokenUsage.reasoningTokens}` : ""}
           </Text>
         </Box>
       )}

@@ -235,4 +235,15 @@ describe("Phase 5AC — Deterministic UI State Reducer", () => {
     expect(state.status).toBe("completed");
     expect(state.lifecycleState).toBe("completed");
   });
+
+  it("coalesces consecutive text events into a single assistant message while preserving order across messages", () => {
+    let state = createInitialUIState({ cwd: "/repo" });
+    state = reduceUIState(state, { type: "text", content: "Hello" });
+    state = reduceUIState(state, { type: "text", content: " " });
+    state = reduceUIState(state, { type: "text", content: "world!" });
+
+    expect(state.messages.length).toBe(1);
+    expect(state.messages[0].sender).toBe("assistant");
+    expect(state.messages[0].text).toBe("Hello world!");
+  });
 });

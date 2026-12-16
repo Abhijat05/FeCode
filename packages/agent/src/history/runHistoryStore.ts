@@ -184,6 +184,21 @@ export class DefaultRunHistoryStore implements RunHistoryStore {
         checkpointsConsumed: summary.checkpointsConsumed,
         checkpointsExpired: summary.checkpointsExpired,
         checkpointsInvalidated: summary.checkpointsInvalidated,
+        providerId: summary.providerId,
+        modelName: summary.modelName,
+        tokenUsage: summary.tokenUsage ? { ...summary.tokenUsage } : undefined,
+        modelRequests: summary.modelRequests
+          ? summary.modelRequests.map((r) => ({
+              ...r,
+              usage: r.usage ? { ...r.usage } : undefined
+            }))
+          : undefined,
+        totalModelRequests: summary.totalModelRequests,
+        totalModelRetries: summary.totalModelRetries,
+        averageTtftMs: summary.averageTtftMs,
+        averageModelDurationMs: summary.averageModelDurationMs,
+        fallbackCount: summary.fallbackCount,
+        lastUsedProvider: summary.lastUsedProvider,
         handoffCount: summary.handoffCount,
         handoffAttempts: summary.handoffAttempts || summary.handoffCount,
         handoffApprovals: summary.handoffApprovals,

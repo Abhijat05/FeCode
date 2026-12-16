@@ -1,6 +1,7 @@
 import type { AgentRunStatus, AgentRunTransition } from "../run/types.js";
 import type { TaskRiskLevel } from "../policy/types.js";
 import type { AgentEvent } from "../index.js";
+import type { TokenUsage } from "@fecode/models";
 
 export interface ToolDiagnosticRecord {
   toolName: string;
@@ -53,11 +54,34 @@ export interface FallbackDiagnosticRecord {
 export interface ProviderAttemptDiagnosticRecord {
   id: string;
   providerId: string;
+  model?: string;
   attemptNumber: number;
+  retryCount?: number;
   state: string;
   startedAt: number;
+  firstTokenAt?: number;
   completedAt?: number;
+  ttftMs?: number;
+  durationMs?: number;
   tokensEmitted: number;
+  usage?: TokenUsage;
+  error?: string;
+}
+
+export interface ModelRequestDiagnosticRecord {
+  id: string;
+  iteration: number;
+  providerId: string;
+  model?: string;
+  startedAt: number;
+  firstTokenAt?: number;
+  completedAt: number;
+  ttftMs?: number;
+  durationMs: number;
+  retryCount: number;
+  fallbackCount: number;
+  status: "completed" | "failed" | "cancelled";
+  usage?: TokenUsage;
   error?: string;
 }
 
@@ -93,6 +117,14 @@ export interface RunSummary {
   fallbackEvents?: FallbackDiagnosticRecord[];
   fallbackCount?: number;
   lastUsedProvider?: string;
+  providerId?: string;
+  modelName?: string;
+  tokenUsage?: TokenUsage;
+  modelRequests?: ModelRequestDiagnosticRecord[];
+  totalModelRequests?: number;
+  totalModelRetries?: number;
+  averageTtftMs?: number;
+  averageModelDurationMs?: number;
   providerAttempts?: ProviderAttemptDiagnosticRecord[];
   files: RunFilesSummary;
   lifecycleTransitions: AgentRunTransition[];
@@ -281,6 +313,11 @@ export interface RunDiagnosticsManager {
     runId: string,
     attempt: ProviderAttemptDiagnosticRecord
   ): void;
+  recordModelRequest(
+    runId: string,
+    record: ModelRequestDiagnosticRecord
+  ): void;
+  recordTokenUsage(runId: string, usage: TokenUsage): void;
   recordToolStart(runId: string, toolName: string, callId: string, targetPath?: string): void;
   recordToolComplete(
     runId: string,

@@ -3103,10 +3103,26 @@ export const App: React.FC<AppProps> = ({
       const toolCallMap = new Map<string, string>();
       const activeToolCalls = new Map<string, { id: string; name: string; target?: string; startedAt: number }>();
       let pendingTextChunk = "";
+      let pendingUiTextChunk = "";
       let lastRenderMs = 0;
       const THROTTLE_MS = isTestEnv ? 0 : 50;
 
       flushTextUpdates = () => {
+        if (!pendingTextChunk && !pendingUiTextChunk) return;
+        const uiChunkToFlush = pendingUiTextChunk;
+        if (uiChunkToFlush) {
+          pendingUiTextChunk = "";
+          setUiState((prev) =>
+            reduceUIState(
+              prev ||
+                createInitialUIState({
+                  cwd,
+                  sessionId
+                }),
+              { type: "text", content: uiChunkToFlush }
+            )
+          );
+        }
         if (!pendingTextChunk) return;
         const chunkToFlush = pendingTextChunk;
         setActiveTokenCount(Math.max(1, Math.round(accumulatedRawText.length / 4)));
@@ -3153,6 +3169,11 @@ export const App: React.FC<AppProps> = ({
                           ? elapsed
                           : 1000,
                     thinkingSummary: t.thinkingSummary || firstLine,
+                    thinkingTokens:
+                      t.thinkingTokens ??
+                      (thinkingContent.length > 0
+                        ? Math.max(1, Math.round(thinkingContent.length / 4))
+                        : undefined),
                     response: initialResponse
                       ? initialResponse + cleanContent
                       : cleanContent
@@ -3214,33 +3235,34 @@ export const App: React.FC<AppProps> = ({
       };
 
       for await (const event of stream) {
-        setUiState((prev) =>
-          reduceUIState(
-            prev ||
-              createInitialUIState({
-                cwd,
-                sessionId
-              }),
-            event
-          )
-        );
-
         if (event.type !== "text") {
           if (
             event.type === "provider_fallback_attempt" &&
             event.partialTextInterrupted
           ) {
             pendingTextChunk = "";
+            pendingUiTextChunk = "";
             accumulatedRawText = "";
           } else {
             flushTextUpdates(true);
           }
+          setUiState((prev) =>
+            reduceUIState(
+              prev ||
+                createInitialUIState({
+                  cwd,
+                  sessionId
+                }),
+              event
+            )
+          );
         }
 
         if (event.type === "text") {
           const chunk = event.content;
           accumulatedRawText += chunk;
           pendingTextChunk += chunk;
+          pendingUiTextChunk += chunk;
 
           const hasThinkingTagChange =
             chunk.includes("<think") ||
@@ -3791,12 +3813,21 @@ export const App: React.FC<AppProps> = ({
           );
         } else if (event.type === "done") {
           notifyTaskCompleted();
+          const runSummary =
+            agent && "getRunSummary" in agent && typeof (agent as { getRunSummary?: () => import("@fecode/agent").RunSummary | undefined }).getRunSummary === "function"
+              ? (agent as { getRunSummary: () => import("@fecode/agent").RunSummary | undefined }).getRunSummary()
+              : undefined;
+          if (runSummary) {
+            setDiagnosticsSummary(runSummary);
+          }
+          const actualReasoningTokens = runSummary?.tokenUsage?.reasoningTokens;
           setTurns((prev) =>
             prev.map((t) =>
               t.id === turnId
                 ? {
                     ...t,
                     status: "done",
+                    thinkingTokens: actualReasoningTokens ?? t.thinkingTokens,
                     response:
                       t.response && t.response.trim().length > 0
                         ? t.response

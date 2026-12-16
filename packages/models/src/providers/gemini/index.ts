@@ -13,6 +13,13 @@ export interface GeminiProviderOptions {
   apiKey?: string;
   model?: string;
   client?: GoogleGenAI;
+  timeoutMs?: number;
+  streamIdleTimeoutMs?: number;
+  maxRetries?: number;
+  retryDelayMs?: number;
+  thinkingBudget?: number;
+  includeThoughts?: boolean;
+  thinkingLevel?: string;
 }
 
 interface GeminiStreamChunk {
@@ -22,6 +29,7 @@ interface GeminiStreamChunk {
     content?: {
       parts?: Array<{
         text?: string;
+        thought?: boolean;
         functionCall?: { name: string; args?: Record<string, unknown> };
       }>;
     };
@@ -30,7 +38,122 @@ interface GeminiStreamChunk {
     promptTokenCount: number;
     candidatesTokenCount: number;
     totalTokenCount: number;
+    cachedContentTokenCount?: number;
+    thoughtsTokenCount?: number;
   };
+}
+
+function parseOptionalPositiveInt(raw: string | undefined): number | undefined {
+  if (!raw || !raw.trim()) return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined;
+}
+
+function parseOptionalNonNegativeInt(raw: string | undefined): number | undefined {
+  if (!raw || !raw.trim()) return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : undefined;
+}
+
+function parseOptionalInt(raw: string | undefined): number | undefined {
+  if (!raw || !raw.trim()) return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? Math.trunc(parsed) : undefined;
+}
+
+function parseOptionalBool(raw: string | undefined): boolean | undefined {
+  if (!raw || !raw.trim()) return undefined;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "true" || normalized === "1") return true;
+  if (normalized === "false" || normalized === "0") return false;
+  return undefined;
+}
+
+function isRetryableGeminiError(err: unknown): boolean {
+  const error = err instanceof Error ? err : new Error(String(err));
+  const msg = error.message.toLowerCase();
+  const status = (err as { status?: number })?.status;
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    msg.includes("api_key_invalid") ||
+    msg.includes("401 unauthorized") ||
+    msg.includes("invalid api key")
+  ) {
+    return false;
+  }
+
+  if (msg.includes("request aborted") || error.name === "AbortError") {
+    return false;
+  }
+
+  if (status === 429 || (status !== undefined && status >= 500 && status < 600)) {
+    return true;
+  }
+
+  return (
+    msg.includes("timed out") ||
+    msg.includes("timeout") ||
+    msg.includes("econnreset") ||
+    msg.includes("etimedout") ||
+    msg.includes("econnrefused") ||
+    msg.includes("enotfound") ||
+    msg.includes("fetch failed") ||
+    msg.includes("network") ||
+    msg.includes("503") ||
+    msg.includes("502") ||
+    msg.includes("504") ||
+    msg.includes("500 internal")
+  );
+}
+
+async function raceWithTimeoutAndAbort<T>(
+  operation: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string,
+  signal?: AbortSignal,
+  onTimeout?: () => void
+): Promise<T> {
+  if (signal?.aborted) {
+    throw new Error("Request aborted");
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbortHandler: (() => void) | undefined;
+
+  const racePromises: Promise<T>[] = [operation];
+
+  if (timeoutMs > 0) {
+    racePromises.push(
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          onTimeout?.();
+          reject(new Error(timeoutMessage));
+        }, timeoutMs);
+      })
+    );
+  }
+
+  if (signal) {
+    racePromises.push(
+      new Promise<T>((_resolve, reject) => {
+        onAbortHandler = () => reject(new Error("Request aborted"));
+        signal.addEventListener("abort", onAbortHandler, { once: true });
+      })
+    );
+  }
+
+  try {
+    return await Promise.race(racePromises);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    if (signal && onAbortHandler) {
+      signal.removeEventListener("abort", onAbortHandler);
+    }
+  }
 }
 
 export class GeminiModelProvider implements ModelProvider {
@@ -38,6 +161,14 @@ export class GeminiModelProvider implements ModelProvider {
   public readonly model: string;
   private readonly apiKey: string;
   private readonly client: GoogleGenAI;
+  private readonly timeoutMs: number;
+  private readonly streamIdleTimeoutMs: number;
+  private readonly maxRetries: number;
+  private readonly retryDelayMs: number;
+  private readonly thinkingBudget?: number;
+  private readonly includeThoughts?: boolean;
+  private readonly thinkingLevel?: string;
+  private lastRetryCount = 0;
 
   public readonly capabilities: ModelCapabilities = {
     streaming: true,
@@ -54,11 +185,40 @@ export class GeminiModelProvider implements ModelProvider {
     }
     this.apiKey = apiKey;
     this.model = (options.model || process.env.FE_MODEL || "gemini-2.5-flash").trim();
+    this.timeoutMs =
+      options.timeoutMs ??
+      parseOptionalPositiveInt(process.env.FE_REQUEST_TIMEOUT_MS) ??
+      parseOptionalPositiveInt(process.env.GEMINI_TIMEOUT_MS) ??
+      60_000;
+    this.streamIdleTimeoutMs =
+      options.streamIdleTimeoutMs ??
+      parseOptionalPositiveInt(process.env.FE_STREAM_IDLE_TIMEOUT_MS) ??
+      45_000;
+    this.maxRetries =
+      options.maxRetries ??
+      parseOptionalNonNegativeInt(process.env.FE_NETWORK_MAX_RETRIES) ??
+      3;
+    this.retryDelayMs =
+      options.retryDelayMs ??
+      parseOptionalPositiveInt(process.env.FE_NETWORK_RETRY_DELAY_MS) ??
+      1000;
+    this.thinkingBudget =
+      options.thinkingBudget ??
+      parseOptionalInt(process.env.FE_GEMINI_THINKING_BUDGET) ??
+      parseOptionalInt(process.env.FE_THINKING_BUDGET);
+    this.includeThoughts =
+      options.includeThoughts ?? parseOptionalBool(process.env.FE_GEMINI_INCLUDE_THOUGHTS);
+    this.thinkingLevel =
+      options.thinkingLevel ?? (process.env.FE_GEMINI_THINKING_LEVEL?.trim() || undefined);
     this.client =
       options.client ||
       new GoogleGenAI({
         apiKey: this.apiKey
       });
+  }
+
+  public getLastRetryCount(): number {
+    return this.lastRetryCount;
   }
 
   async *generate(
@@ -227,70 +387,208 @@ export class GeminiModelProvider implements ModelProvider {
           ]
         : undefined;
 
-      const responseStream = await this.client.models.generateContentStream({
-        model: this.model,
-        contents: geminiContents,
-        config: {
-          systemInstruction: combinedSystemInstruction,
-          tools: geminiTools
-        }
-      });
-
-      let usage: TokenUsage | undefined;
-      let callCounter = 0;
-
-      for await (const rawChunk of responseStream as AsyncIterable<unknown>) {
-        if (signal?.aborted) {
-          throw new Error("Request aborted");
-        }
-
-        const chunk = rawChunk as GeminiStreamChunk;
-        const candidateParts = chunk.candidates?.[0]?.content?.parts;
-
-        if (chunk.text) {
-          yield { type: "text_delta", content: chunk.text };
-        } else if (candidateParts) {
-          for (const part of candidateParts) {
-            if (part.text) {
-              yield { type: "text_delta", content: part.text };
-            }
-          }
-        }
-
-        if (chunk.functionCalls && Array.isArray(chunk.functionCalls)) {
-          for (const fnCall of chunk.functionCalls) {
-            callCounter++;
-            const call: ToolCall = {
-              id: `gemini-call-${Date.now()}-${callCounter}`,
-              name: fnCall.name,
-              arguments: fnCall.args || {}
-            };
-            yield { type: "tool_call", call };
-          }
-        } else if (candidateParts) {
-          for (const part of candidateParts) {
-            if (part.functionCall) {
-              callCounter++;
-              const call: ToolCall = {
-                id: `gemini-call-${Date.now()}-${callCounter}`,
-                name: part.functionCall.name,
-                arguments: part.functionCall.args || {}
-              };
-              yield { type: "tool_call", call };
-            }
-          }
-        }
-
-        if (chunk.usageMetadata) {
-          usage = {
-            inputTokens: chunk.usageMetadata.promptTokenCount,
-            outputTokens: chunk.usageMetadata.candidatesTokenCount,
-            totalTokens: chunk.usageMetadata.totalTokenCount
-          };
-        }
+      const thinkingConfig: Record<string, unknown> = {};
+      if (this.thinkingBudget !== undefined) {
+        thinkingConfig.thinkingBudget = this.thinkingBudget;
+      }
+      if (this.includeThoughts !== undefined) {
+        thinkingConfig.includeThoughts = this.includeThoughts;
+      }
+      if (this.thinkingLevel !== undefined) {
+        thinkingConfig.thinkingLevel = this.thinkingLevel;
       }
 
-      yield { type: "completed", usage };
+      this.lastRetryCount = 0;
+      let attempt = 0;
+
+      while (attempt <= this.maxRetries) {
+        let chunksReceivedCount = 0;
+        const attemptController = new AbortController();
+        let onParentAbort: (() => void) | undefined;
+        if (signal) {
+          if (signal.aborted) {
+            throw new Error("Request aborted");
+          }
+          onParentAbort = () => attemptController.abort(signal.reason);
+          signal.addEventListener("abort", onParentAbort, { once: true });
+        }
+
+        let iterator: AsyncIterator<unknown> | undefined;
+        try {
+          const requestConfig: Record<string, unknown> = {
+            systemInstruction: combinedSystemInstruction,
+            tools: geminiTools
+          };
+          if (Object.keys(thinkingConfig).length > 0) {
+            requestConfig.thinkingConfig = thinkingConfig;
+          }
+          if (signal || this.timeoutMs > 0 || this.streamIdleTimeoutMs > 0) {
+            requestConfig.abortSignal = attemptController.signal;
+          }
+
+          const responseStream = await raceWithTimeoutAndAbort(
+            this.client.models.generateContentStream({
+              model: this.model,
+              contents: geminiContents,
+              config: requestConfig as never
+            }),
+            this.timeoutMs,
+            `Gemini request timed out after ${this.timeoutMs}ms.`,
+            signal,
+            () => attemptController.abort(new Error(`Gemini request timed out after ${this.timeoutMs}ms.`))
+          );
+
+          let usage: TokenUsage | undefined;
+          let callCounter = 0;
+          let inThinkTag = false;
+
+          iterator = (responseStream as AsyncIterable<unknown>)[Symbol.asyncIterator]();
+
+          while (true) {
+            const step = await raceWithTimeoutAndAbort(
+              iterator.next(),
+              this.streamIdleTimeoutMs,
+              `Gemini stream timed out after ${this.streamIdleTimeoutMs}ms of inactivity.`,
+              signal,
+              () =>
+                attemptController.abort(
+                  new Error(`Gemini stream timed out after ${this.streamIdleTimeoutMs}ms of inactivity.`)
+                )
+            );
+            if (step.done) {
+              break;
+            }
+            chunksReceivedCount++;
+
+            const chunk = step.value as GeminiStreamChunk;
+            const candidateParts = chunk.candidates?.[0]?.content?.parts;
+
+            if (candidateParts && candidateParts.some((p) => p.thought)) {
+              for (const part of candidateParts) {
+                if (!part.text) continue;
+                if (part.thought) {
+                  if (!inThinkTag) {
+                    yield { type: "text_delta", content: "<think>" };
+                    inThinkTag = true;
+                  }
+                  yield { type: "text_delta", content: part.text };
+                } else {
+                  if (inThinkTag) {
+                    yield { type: "text_delta", content: "</think>" };
+                    inThinkTag = false;
+                  }
+                  yield { type: "text_delta", content: part.text };
+                }
+              }
+            } else if (chunk.text) {
+              if (inThinkTag) {
+                yield { type: "text_delta", content: "</think>" };
+                inThinkTag = false;
+              }
+              yield { type: "text_delta", content: chunk.text };
+            } else if (candidateParts) {
+              for (const part of candidateParts) {
+                if (part.text) {
+                  if (inThinkTag) {
+                    yield { type: "text_delta", content: "</think>" };
+                    inThinkTag = false;
+                  }
+                  yield { type: "text_delta", content: part.text };
+                }
+              }
+            }
+
+            if (chunk.functionCalls && Array.isArray(chunk.functionCalls)) {
+              if (inThinkTag) {
+                yield { type: "text_delta", content: "</think>" };
+                inThinkTag = false;
+              }
+              for (const fnCall of chunk.functionCalls) {
+                callCounter++;
+                const call: ToolCall = {
+                  id: `gemini-call-${Date.now()}-${callCounter}`,
+                  name: fnCall.name,
+                  arguments: fnCall.args || {}
+                };
+                yield { type: "tool_call", call };
+              }
+            } else if (candidateParts) {
+              for (const part of candidateParts) {
+                if (part.functionCall) {
+                  if (inThinkTag) {
+                    yield { type: "text_delta", content: "</think>" };
+                    inThinkTag = false;
+                  }
+                  callCounter++;
+                  const call: ToolCall = {
+                    id: `gemini-call-${Date.now()}-${callCounter}`,
+                    name: part.functionCall.name,
+                    arguments: part.functionCall.args || {}
+                  };
+                  yield { type: "tool_call", call };
+                }
+              }
+            }
+
+            if (chunk.usageMetadata) {
+              const nextUsage: TokenUsage = {
+                inputTokens: chunk.usageMetadata.promptTokenCount,
+                outputTokens: chunk.usageMetadata.candidatesTokenCount,
+                totalTokens: chunk.usageMetadata.totalTokenCount
+              };
+              if (typeof chunk.usageMetadata.cachedContentTokenCount === "number") {
+                nextUsage.cachedTokens = chunk.usageMetadata.cachedContentTokenCount;
+              }
+              if (typeof chunk.usageMetadata.thoughtsTokenCount === "number") {
+                nextUsage.reasoningTokens = chunk.usageMetadata.thoughtsTokenCount;
+              }
+              usage = nextUsage;
+            }
+          }
+
+          if (inThinkTag) {
+            yield { type: "text_delta", content: "</think>" };
+          }
+
+          yield { type: "completed", usage };
+          break;
+        } catch (err: unknown) {
+          const canRetry =
+            chunksReceivedCount === 0 &&
+            attempt < this.maxRetries &&
+            !signal?.aborted &&
+            isRetryableGeminiError(err);
+
+          if (canRetry) {
+            attempt++;
+            this.lastRetryCount = attempt;
+            const backoff = this.retryDelayMs * Math.pow(2, attempt - 1);
+            await new Promise<void>((resolve) => {
+              const t = setTimeout(resolve, backoff);
+              if (signal) {
+                const onAbort = () => {
+                  clearTimeout(t);
+                  resolve();
+                };
+                signal.addEventListener("abort", onAbort, { once: true });
+              }
+            });
+            if (signal?.aborted) {
+              throw new Error("Request aborted");
+            }
+            continue;
+          }
+          throw err;
+        } finally {
+          if (iterator?.return) {
+            // Fire-and-forget cleanup so a hung underlying stream/generator cannot block timeout recovery.
+            void Promise.resolve(iterator.return()).catch(() => undefined);
+          }
+          if (signal && onParentAbort) {
+            signal.removeEventListener("abort", onParentAbort);
+          }
+        }
+      }
     } catch (err: unknown) {
       const error = err instanceof Error ? err : new Error(String(err));
       let message = error.message;

@@ -23,6 +23,10 @@ export class OllamaModelProvider implements ModelProvider {
 
   public readonly capabilities: ModelCapabilities;
 
+  public getLastRetryCount(): number {
+    return this.delegate.getLastRetryCount();
+  }
+
   constructor(options: OllamaProviderOptions = {}) {
     this.baseUrl =
       sanitizeBaseUrl(options.baseUrl || process.env.OLLAMA_BASE_URL) ||

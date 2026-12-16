@@ -261,4 +261,149 @@ describe("GeminiModelProvider (offline unit tests)", () => {
       expect(contents[i].role).not.toBe(contents[i - 1].role);
     }
   });
+
+  it("passes thinkingConfig, wraps thought parts in <think> tags, and extracts cached/reasoning tokens", async () => {
+    let capturedConfig: Record<string, unknown> | undefined;
+    const mockClient = {
+      models: {
+        generateContentStream: vi.fn(async (params: { config?: Record<string, unknown> }) => {
+          capturedConfig = params.config;
+          return (async function* () {
+            yield {
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      { text: "Reasoning trace", thought: true },
+                      { text: "Final answer" }
+                    ]
+                  }
+                }
+              ],
+              usageMetadata: {
+                promptTokenCount: 100,
+                candidatesTokenCount: 25,
+                totalTokenCount: 125,
+                cachedContentTokenCount: 60,
+                thoughtsTokenCount: 15
+              }
+            };
+          })();
+        })
+      }
+    } as unknown as GoogleGenAI;
+
+    const provider = new GeminiModelProvider({
+      apiKey: "test-key",
+      model: "gemini-2.5-flash",
+      thinkingBudget: 512,
+      includeThoughts: true,
+      thinkingLevel: "LOW",
+      client: mockClient
+    });
+
+    const events: ModelEvent[] = [];
+    for await (const ev of provider.generate({ messages: [{ role: "user", content: "Hi" }] })) {
+      events.push(ev);
+    }
+
+    expect(capturedConfig?.thinkingConfig).toEqual({
+      thinkingBudget: 512,
+      includeThoughts: true,
+      thinkingLevel: "LOW"
+    });
+    expect(events).toEqual([
+      { type: "text_delta", content: "<think>" },
+      { type: "text_delta", content: "Reasoning trace" },
+      { type: "text_delta", content: "</think>" },
+      { type: "text_delta", content: "Final answer" },
+      {
+        type: "completed",
+        usage: {
+          inputTokens: 100,
+          outputTokens: 25,
+          totalTokens: 125,
+          cachedTokens: 60,
+          reasoningTokens: 15
+        }
+      }
+    ]);
+  });
+
+  it("enforces request timeoutMs on stalled initial request and retries transient failure", async () => {
+    let calls = 0;
+    const mockClient = {
+      models: {
+        generateContentStream: vi.fn(async () => {
+          calls++;
+          if (calls === 1) {
+            return new Promise<never>(() => {
+              // Hang indefinitely until request timeout triggers
+            });
+          }
+          return (async function* () {
+            yield { text: "Recovered after timeout" };
+          })();
+        })
+      }
+    } as unknown as GoogleGenAI;
+
+    const provider = new GeminiModelProvider({
+      apiKey: "test-key",
+      timeoutMs: 25,
+      maxRetries: 1,
+      retryDelayMs: 5,
+      client: mockClient
+    });
+
+    const events: ModelEvent[] = [];
+    for await (const ev of provider.generate({ messages: [{ role: "user", content: "Hi" }] })) {
+      events.push(ev);
+    }
+
+    expect(calls).toBe(2);
+    expect(provider.getLastRetryCount()).toBe(1);
+    expect(events).toEqual([
+      { type: "text_delta", content: "Recovered after timeout" },
+      { type: "completed", usage: undefined }
+    ]);
+  });
+
+  it("enforces streamIdleTimeoutMs when mid-stream stops emitting chunks without retrying", async () => {
+    let calls = 0;
+    const mockClient = {
+      models: {
+        generateContentStream: vi.fn(async () => {
+          calls++;
+          return (async function* () {
+            yield { text: "Partial" };
+            await new Promise<void>(() => {
+              // Stall mid-stream
+            });
+          })();
+        })
+      }
+    } as unknown as GoogleGenAI;
+
+    const provider = new GeminiModelProvider({
+      apiKey: "test-key",
+      timeoutMs: 1000,
+      streamIdleTimeoutMs: 25,
+      maxRetries: 2,
+      retryDelayMs: 5,
+      client: mockClient
+    });
+
+    const events: ModelEvent[] = [];
+    for await (const ev of provider.generate({ messages: [{ role: "user", content: "Hi" }] })) {
+      events.push(ev);
+    }
+
+    expect(calls).toBe(1);
+    expect(events[0]).toEqual({ type: "text_delta", content: "Partial" });
+    expect(events[1].type).toBe("error");
+    if (events[1].type === "error") {
+      expect(events[1].error.message).toMatch(/timed out/i);
+    }
+  });
 });

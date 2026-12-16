@@ -333,7 +333,8 @@ describe("FallbackModelProvider", () => {
     const providerB = new MockProvider("openai", () => makeSuccessStream("Hello from OpenAI"));
 
     const fallbackProvider = new FallbackModelProvider({
-      candidates: [{ provider: providerA }, { provider: providerB }]
+      candidates: [{ provider: providerA }, { provider: providerB }],
+      cooldownMs: 0
     });
 
     // First request: primary fails, falls back to OpenAI.
@@ -356,6 +357,58 @@ describe("FallbackModelProvider", () => {
     ).toBe(true);
     expect(providerA.attempts).toBe(2);
     expect(providerB.attempts).toBe(1);
+  });
+
+  it("places failed primary in cooldown on 429 and skips it until cooldown expires", async () => {
+    let now = 1000;
+    const quotaErr = Object.assign(new Error("Gemini quota exceeded (429)"), { status: 429 });
+    let primaryCalls = 0;
+    const providerA = new MockProvider("gemini", () => {
+      primaryCalls++;
+      if (primaryCalls === 1) {
+        return makeErrorStream(quotaErr);
+      }
+      return makeSuccessStream("Recovered Gemini");
+    });
+    const providerB = new MockProvider("openai", () => makeSuccessStream("Served by OpenAI"));
+
+    const fallbackProvider = new FallbackModelProvider({
+      candidates: [{ provider: providerA }, { provider: providerB }],
+      cooldownMs: 30_000,
+      nowFn: () => now
+    });
+
+    const turn1: ModelEvent[] = [];
+    for await (const ev of fallbackProvider.generate({ messages: [] })) {
+      turn1.push(ev);
+    }
+    expect(providerA.attempts).toBe(1);
+    expect(providerB.attempts).toBe(1);
+    expect(fallbackProvider.isCandidateInCooldown(0)).toBe(true);
+
+    now += 5000;
+    const turn2: ModelEvent[] = [];
+    for await (const ev of fallbackProvider.generate({ messages: [] })) {
+      turn2.push(ev);
+    }
+    expect(providerA.attempts).toBe(1);
+    expect(providerB.attempts).toBe(2);
+    expect(turn2.some((e) => e.type === "text_delta" && e.content === "Served by OpenAI")).toBe(true);
+
+    now += 30_000;
+    expect(fallbackProvider.isCandidateInCooldown(0)).toBe(false);
+    const turn3: ModelEvent[] = [];
+    for await (const ev of fallbackProvider.generate({ messages: [] })) {
+      turn3.push(ev);
+    }
+    expect(providerA.attempts).toBe(2);
+    expect(providerB.attempts).toBe(2);
+    expect(turn3.some((e) => e.type === "text_delta" && e.content === "Recovered Gemini")).toBe(true);
+
+    const attempts = fallbackProvider.getAttemptHistory();
+    const completedAttempt = attempts.find((a) => a.providerId === "gemini" && a.state === "completed");
+    expect(completedAttempt?.ttftMs).toBeGreaterThanOrEqual(0);
+    expect(completedAttempt?.durationMs).toBeGreaterThanOrEqual(0);
   });
 });
 

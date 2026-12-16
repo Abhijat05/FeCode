@@ -22,6 +22,7 @@ export interface OpenAICompatibleProviderOptions {
   streamIdleTimeoutMs?: number;
   maxRetries?: number;
   retryDelayMs?: number;
+  reasoningEffort?: "minimal" | "low" | "medium" | "high";
 }
 
 interface AccumulatedToolCall {
@@ -43,6 +44,8 @@ export class OpenAICompatibleModelProvider implements ModelProvider {
   private readonly customClient?: OpenAI;
   private readonly clientFactory?: () => OpenAI;
   private readonly extraBody?: Record<string, unknown>;
+  private readonly reasoningEffort?: "minimal" | "low" | "medium" | "high";
+  private lastRetryCount = 0;
 
   public readonly capabilities: ModelCapabilities;
 
@@ -166,10 +169,30 @@ export class OpenAICompatibleModelProvider implements ModelProvider {
         : (parsedRetryDelay ?? 500);
 
     this.customClient = options.client;
+    const rawEffort = (
+      options.reasoningEffort ||
+      process.env.FE_OPENAI_REASONING_EFFORT ||
+      process.env.FE_REASONING_EFFORT ||
+      ""
+    )
+      .trim()
+      .toLowerCase();
+    if (
+      rawEffort === "minimal" ||
+      rawEffort === "low" ||
+      rawEffort === "medium" ||
+      rawEffort === "high"
+    ) {
+      this.reasoningEffort = rawEffort;
+    }
     this.clientFactory = options.clientFactory;
     this.client =
       this.customClient ||
       (this.clientFactory ? this.clientFactory() : this.createClientInstance());
+  }
+
+  public getLastRetryCount(): number {
+    return this.lastRetryCount;
   }
 
   private createClientInstance(): OpenAI {
@@ -177,7 +200,8 @@ export class OpenAICompatibleModelProvider implements ModelProvider {
       apiKey: this.apiKey,
       baseURL: this.baseUrl,
       timeout: this.timeoutMs > 0 ? this.timeoutMs : undefined,
-      maxRetries: this.maxRetries
+      // Retries are managed by OpenAICompatibleModelProvider's outer loop to avoid N*N amplification.
+      maxRetries: 0
     });
   }
 
@@ -323,6 +347,7 @@ export class OpenAICompatibleModelProvider implements ModelProvider {
         }))
       : undefined;
 
+    this.lastRetryCount = 0;
     let attempt = 0;
     while (attempt <= this.maxRetries) {
       if (signal?.aborted) {
@@ -331,6 +356,7 @@ export class OpenAICompatibleModelProvider implements ModelProvider {
       }
 
       attempt++;
+      this.lastRetryCount = attempt - 1;
       const timeoutController = new AbortController();
       let timeoutError: Error | null = null;
       let requestTimer: NodeJS.Timeout | null = null;
@@ -365,6 +391,7 @@ export class OpenAICompatibleModelProvider implements ModelProvider {
               stream_options: {
                 include_usage: true
               },
+              ...(this.reasoningEffort ? { reasoning_effort: this.reasoningEffort } : {}),
               ...(this.extraBody || {})
             } as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
             {
@@ -475,11 +502,20 @@ export class OpenAICompatibleModelProvider implements ModelProvider {
             }
 
             if (chunk.usage) {
-              usage = {
+              const nextUsage: TokenUsage = {
                 inputTokens: chunk.usage.prompt_tokens,
                 outputTokens: chunk.usage.completion_tokens,
                 totalTokens: chunk.usage.total_tokens
               };
+              const cached = chunk.usage.prompt_tokens_details?.cached_tokens;
+              if (typeof cached === "number") {
+                nextUsage.cachedTokens = cached;
+              }
+              const reasoning = chunk.usage.completion_tokens_details?.reasoning_tokens;
+              if (typeof reasoning === "number") {
+                nextUsage.reasoningTokens = reasoning;
+              }
+              usage = nextUsage;
             }
           }
         } catch (streamErr: unknown) {

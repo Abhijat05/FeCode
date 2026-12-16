@@ -21,6 +21,7 @@ export interface AnthropicProviderOptions {
   streamIdleTimeoutMs?: number;
   maxRetries?: number;
   retryDelayMs?: number;
+  thinkingBudget?: number;
 }
 
 interface AccumulatedBlock {
@@ -43,6 +44,8 @@ export class AnthropicModelProvider implements ModelProvider {
   private client: Anthropic;
   private readonly customClient?: Anthropic;
   private readonly clientFactory?: () => Anthropic;
+  private readonly thinkingBudget?: number;
+  private lastRetryCount = 0;
 
   public readonly capabilities: ModelCapabilities = {
     streaming: true,
@@ -126,6 +129,18 @@ export class AnthropicModelProvider implements ModelProvider {
         : (parsedRetryDelay ?? 500);
 
     this.baseURL = sanitizeBaseUrl(options.baseURL || process.env.ANTHROPIC_BASE_URL);
+    const rawThinkingBudget =
+      options.thinkingBudget ??
+      (() => {
+        const raw =
+          process.env.FE_ANTHROPIC_THINKING_BUDGET ?? process.env.FE_THINKING_BUDGET;
+        if (!raw || !raw.trim()) return undefined;
+        const parsed = parseInt(raw, 10);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+      })();
+    if (typeof rawThinkingBudget === "number" && rawThinkingBudget > 0) {
+      this.thinkingBudget = rawThinkingBudget;
+    }
     this.customClient = options.client;
     this.clientFactory = options.clientFactory;
     this.client =
@@ -133,12 +148,17 @@ export class AnthropicModelProvider implements ModelProvider {
       (this.clientFactory ? this.clientFactory() : this.createClientInstance());
   }
 
+  public getLastRetryCount(): number {
+    return this.lastRetryCount;
+  }
+
   private createClientInstance(): Anthropic {
     return new Anthropic({
       apiKey: this.apiKey,
       baseURL: this.baseURL,
       timeout: this.timeoutMs > 0 ? this.timeoutMs : undefined,
-      maxRetries: this.maxRetries
+      // Retries are managed by AnthropicModelProvider's outer loop to avoid N*N amplification.
+      maxRetries: 0
     });
   }
 
@@ -300,6 +320,7 @@ export class AnthropicModelProvider implements ModelProvider {
         }))
       : undefined;
 
+    this.lastRetryCount = 0;
     let attempt = 0;
     while (attempt <= this.maxRetries) {
       if (signal?.aborted) {
@@ -308,6 +329,7 @@ export class AnthropicModelProvider implements ModelProvider {
       }
 
       attempt++;
+      this.lastRetryCount = attempt - 1;
       const timeoutController = new AbortController();
       let timeoutError: Error | null = null;
       let requestTimer: NodeJS.Timeout | null = null;
@@ -333,6 +355,7 @@ export class AnthropicModelProvider implements ModelProvider {
 
         let inputTokens: number | undefined;
         let outputTokens: number | undefined;
+        let cachedTokens: number | undefined;
         const blocks = new Map<number, AccumulatedBlock>();
 
         const resetStreamIdleTimer = () => {
@@ -365,7 +388,10 @@ export class AnthropicModelProvider implements ModelProvider {
               max_tokens: this.maxTokens,
               system: systemText,
               messages: anthropicMessages,
-              tools: anthropicTools
+              tools: anthropicTools,
+              ...(this.thinkingBudget
+                ? { thinking: { type: "enabled" as const, budget_tokens: this.thinkingBudget } }
+                : {})
             },
             {
               signal: timeoutController.signal,
@@ -382,9 +408,17 @@ export class AnthropicModelProvider implements ModelProvider {
             }
 
             switch (event.type) {
-              case "message_start":
-                inputTokens = event.message.usage.input_tokens;
+              case "message_start": {
+                const startUsage = event.message.usage as {
+                  input_tokens: number;
+                  cache_read_input_tokens?: number | null;
+                };
+                inputTokens = startUsage.input_tokens;
+                if (typeof startUsage.cache_read_input_tokens === "number") {
+                  cachedTokens = startUsage.cache_read_input_tokens;
+                }
                 break;
+              }
               case "content_block_start":
                 if (event.content_block.type === "text") {
                   blocks.set(event.index, { type: "text" });
@@ -430,11 +464,23 @@ export class AnthropicModelProvider implements ModelProvider {
                 blocks.delete(event.index);
                 break;
               }
-              case "message_delta":
-                if (event.usage.output_tokens !== undefined && event.usage.output_tokens !== null) {
-                  outputTokens = event.usage.output_tokens;
+              case "message_delta": {
+                const deltaUsage = event.usage as {
+                  output_tokens?: number | null;
+                  input_tokens?: number | null;
+                  cache_read_input_tokens?: number | null;
+                };
+                if (deltaUsage.output_tokens !== undefined && deltaUsage.output_tokens !== null) {
+                  outputTokens = deltaUsage.output_tokens;
+                }
+                if (typeof deltaUsage.input_tokens === "number") {
+                  inputTokens = deltaUsage.input_tokens;
+                }
+                if (typeof deltaUsage.cache_read_input_tokens === "number") {
+                  cachedTokens = deltaUsage.cache_read_input_tokens;
                 }
                 break;
+              }
               case "message_stop":
                 break;
             }
@@ -475,6 +521,9 @@ export class AnthropicModelProvider implements ModelProvider {
                 ? inputTokens + outputTokens
                 : undefined
           };
+          if (typeof cachedTokens === "number") {
+            usage.cachedTokens = cachedTokens;
+          }
         }
 
         yield { type: "completed", usage };

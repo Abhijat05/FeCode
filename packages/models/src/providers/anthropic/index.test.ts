@@ -441,4 +441,82 @@ describe("AnthropicModelProvider (offline unit tests)", () => {
     const err = (lastEvent as { error: Error }).error;
     expect(err.message.toLowerCase()).toMatch(/stalled|timed out/);
   });
+
+  it("configures underlying Anthropic SDK with maxRetries: 0 and captures cache_read_input_tokens and thinkingBudget", async () => {
+    const defaultClientProvider = new AnthropicModelProvider({
+      apiKey: "sk-ant-test-key",
+      model: "claude-3-7-sonnet-20250219",
+      maxRetries: 3
+    });
+    expect(
+      (defaultClientProvider as unknown as { client: { maxRetries: number } }).client.maxRetries
+    ).toBe(0);
+
+    let capturedBody: Record<string, unknown> | undefined;
+    let streamCalls = 0;
+    const mockClient = {
+      messages: {
+        stream: vi.fn((body: Record<string, unknown>) => {
+          streamCalls++;
+          capturedBody = body;
+          return {
+            async *[Symbol.asyncIterator]() {
+              if (streamCalls === 1) {
+                throw Object.assign(new Error("Temporary 503"), { status: 503 });
+              }
+              yield {
+                type: "message_start",
+                message: { usage: { input_tokens: 30, cache_read_input_tokens: 18 } }
+              };
+              yield {
+                type: "content_block_start",
+                index: 0,
+                content_block: { type: "text", text: "" }
+              };
+              yield {
+                type: "content_block_delta",
+                index: 0,
+                delta: { type: "text_delta", text: "Done" }
+              };
+              yield {
+                type: "message_delta",
+                delta: { stop_reason: "end_turn" },
+                usage: { output_tokens: 12 }
+              };
+            }
+          };
+        })
+      }
+    } as unknown as Anthropic;
+
+    const provider = new AnthropicModelProvider({
+      apiKey: "sk-ant-test-key",
+      model: "claude-3-7-sonnet-20250219",
+      thinkingBudget: 1024,
+      maxRetries: 2,
+      retryDelayMs: 1,
+      client: mockClient
+    });
+
+    const events: ModelEvent[] = [];
+    for await (const ev of provider.generate({ messages: [{ role: "user", content: "Hi" }] })) {
+      events.push(ev);
+    }
+
+    expect(streamCalls).toBe(2);
+    expect(provider.getLastRetryCount()).toBe(1);
+    expect(capturedBody?.thinking).toEqual({ type: "enabled", budget_tokens: 1024 });
+    expect(events).toEqual([
+      { type: "text_delta", content: "Done" },
+      {
+        type: "completed",
+        usage: {
+          inputTokens: 30,
+          outputTokens: 12,
+          totalTokens: 42,
+          cachedTokens: 18
+        }
+      }
+    ]);
+  });
 });

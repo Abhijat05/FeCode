@@ -1400,18 +1400,33 @@ export class AgentRuntime implements Agent {
         let assistantMessageForTurn: ModelMessage | null = null;
         let turnError: Error | null = null;
         let hasDispatchedToolsInTurn = false;
+        const reqStartedAt = Date.now();
+        const reqPerfStart = performance.now();
+        let firstTokenAt: number | undefined;
+        let firstTokenPerf: number | undefined;
+        let iterationFallbacks = 0;
+        let iterationUsage: TokenUsage | undefined;
 
         const stream = this.modelProvider.generate(
           request,
           this.activeController.signal
         );
 
-        for await (const event of stream) {
-          if (event.type === "text_delta") {
-            accumulatedText += event.content;
-            yield { type: "text", content: event.content };
-          } else if (event.type === "tool_call") {
-            toolCallsForTurn.push(event.call);
+        try {
+          for await (const event of stream) {
+            if (event.type === "text_delta") {
+              if (firstTokenPerf === undefined) {
+                firstTokenPerf = performance.now();
+                firstTokenAt = Date.now();
+              }
+              accumulatedText += event.content;
+              yield { type: "text", content: event.content };
+            } else if (event.type === "tool_call") {
+              if (firstTokenPerf === undefined) {
+                firstTokenPerf = performance.now();
+                firstTokenAt = Date.now();
+              }
+              toolCallsForTurn.push(event.call);
             yield { type: "tool_call", call: event.call };
             if (this.eagerToolDispatch) {
               if (!assistantMessageForTurn) {
@@ -1435,9 +1450,10 @@ export class AgentRuntime implements Agent {
               yield* this.dispatchToolCall(event.call, runId, input);
             }
           } else if (event.type === "completed") {
+            iterationUsage = event.usage;
             if (event.usage) {
               const currentUsage = this.state.tokenUsage || {};
-              this.state.tokenUsage = {
+              const nextUsage: TokenUsage = {
                 inputTokens:
                   (currentUsage.inputTokens || 0) +
                   (event.usage.inputTokens || 0),
@@ -1448,8 +1464,27 @@ export class AgentRuntime implements Agent {
                   (currentUsage.totalTokens || 0) +
                   (event.usage.totalTokens || 0)
               };
+              if (
+                currentUsage.cachedTokens !== undefined ||
+                event.usage.cachedTokens !== undefined
+              ) {
+                nextUsage.cachedTokens =
+                  (currentUsage.cachedTokens || 0) +
+                  (event.usage.cachedTokens || 0);
+              }
+              if (
+                currentUsage.reasoningTokens !== undefined ||
+                event.usage.reasoningTokens !== undefined
+              ) {
+                nextUsage.reasoningTokens =
+                  (currentUsage.reasoningTokens || 0) +
+                  (event.usage.reasoningTokens || 0);
+              }
+              this.state.tokenUsage = nextUsage;
+              this.diagnosticsManager.recordTokenUsage(runId, nextUsage);
             }
           } else if (event.type === "fallback") {
+            iterationFallbacks++;
             if (hasDispatchedToolsInTurn) {
               // Situation D: Failure after tool dispatch
               // Do not automatically replay the turn if doing so could duplicate a side effect.
@@ -1509,6 +1544,44 @@ export class AgentRuntime implements Agent {
             yield { type: "error", error: event.error };
             break;
           }
+          }
+        } catch (streamErr: unknown) {
+          if (!turnError) {
+            turnError = streamErr instanceof Error ? streamErr : new Error(String(streamErr));
+          }
+          throw streamErr;
+        } finally {
+          const reqDurationMs = Math.max(0, Math.round(performance.now() - reqPerfStart));
+          const reqCompletedAt = reqStartedAt + reqDurationMs;
+          const reqTtftMs =
+            firstTokenPerf !== undefined
+              ? Math.max(0, Math.round(firstTokenPerf - reqPerfStart))
+              : undefined;
+          const activeProviderId =
+            (this.modelProvider as { activeProvider?: { id: string } }).activeProvider?.id ??
+            this.modelProvider.id;
+          const retryCount = this.modelProvider.getLastRetryCount?.() ?? 0;
+          const isCancelledTurn =
+            turnError !== null &&
+            (this.activeController.signal.aborted ||
+              turnError.message.toLowerCase().includes("abort") ||
+              turnError.message.toLowerCase().includes("cancel"));
+          this.diagnosticsManager.recordModelRequest(runId, {
+            id: `${runId}-req-${turnCount}`,
+            iteration: turnCount,
+            providerId: activeProviderId,
+            model: this.modelProvider.model,
+            startedAt: reqStartedAt,
+            firstTokenAt,
+            completedAt: reqCompletedAt,
+            ttftMs: reqTtftMs,
+            durationMs: reqDurationMs,
+            retryCount,
+            fallbackCount: iterationFallbacks,
+            status: turnError ? (isCancelledTurn ? "cancelled" : "failed") : "completed",
+            usage: iterationUsage,
+            error: turnError?.message
+          });
         }
 
         // Sync final provider attempts if available

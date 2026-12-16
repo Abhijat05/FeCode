@@ -31,6 +31,8 @@ export interface TokenUsage {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
+  cachedTokens?: number;
+  reasoningTokens?: number;
 }
 
 export type ModelEvent =
@@ -75,19 +77,27 @@ export type ProviderAttemptState =
 export interface ProviderAttemptInfo {
   id: string;
   providerId: string;
+  model?: string;
   attemptNumber: number;
+  retryCount?: number;
   state: ProviderAttemptState;
   startedAt: number;
+  firstTokenAt?: number;
   completedAt?: number;
+  ttftMs?: number;
+  durationMs?: number;
   tokensEmitted: number;
+  usage?: TokenUsage;
   error?: string;
 }
 
 export interface ModelProvider {
   id: string;
+  readonly model?: string;
   capabilities: ModelCapabilities;
   generate(
     request: ModelRequest,
     signal?: AbortSignal
   ): AsyncIterable<ModelEvent>;
+  getLastRetryCount?(): number;
 }

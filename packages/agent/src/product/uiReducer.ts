@@ -72,12 +72,18 @@ function convertPlanToSnapshot(plan: TaskPlan): PlanSnapshot {
 }
 
 export function reduceUIState(state: UIState, event: AgentEvent): UIState {
-  const next: UIState = {
-    ...state,
-    timeline: [...state.timeline],
-    messages: [...state.messages],
-    skills: [...state.skills]
-  };
+  const next: UIState =
+    event.type === "text"
+      ? {
+          ...state,
+          messages: [...state.messages]
+        }
+      : {
+          ...state,
+          timeline: [...state.timeline],
+          messages: [...state.messages],
+          skills: [...state.skills]
+        };
 
   const isTerminal = TERMINAL_UI_STATUSES.has(state.status);
   const now = Date.now();
@@ -133,12 +139,21 @@ export function reduceUIState(state: UIState, event: AgentEvent): UIState {
     }
 
     case "text": {
-      next.messages.push({
-        id: `msg-${now}-${Math.random().toString(36).substring(2, 6)}`,
-        sender: "assistant",
-        text: event.content,
-        timestamp: now
-      });
+      const last = next.messages[next.messages.length - 1];
+      if (last && last.sender === "assistant") {
+        next.messages[next.messages.length - 1] = {
+          ...last,
+          text: last.text + event.content,
+          timestamp: now
+        };
+      } else {
+        next.messages.push({
+          id: `msg-${now}-${Math.random().toString(36).substring(2, 6)}`,
+          sender: "assistant",
+          text: event.content,
+          timestamp: now
+        });
+      }
       break;
     }
 
