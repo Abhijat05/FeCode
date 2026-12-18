@@ -176,8 +176,8 @@ export function renderMarkdownLine(line: string, index: number, columns: number 
   // Empty line
   if (!trimmed) {
     return (
-      <Box key={`l-${index}`} marginY={0}>
-        <Text color="cyan" dimColor>│ </Text>
+      <Box key={`l-${index}`} flexDirection="row" marginY={0}>
+        <Box flexShrink={0}><Text color="cyan" dimColor>│ </Text></Box>
       </Box>
     );
   }
@@ -186,9 +186,9 @@ export function renderMarkdownLine(line: string, index: number, columns: number 
   if (/^#\s+(.+)$/.test(trimmed)) {
     const title = trimmed.replace(/^#\s+/, "").replace(/\s+#*$/, "");
     return (
-      <Box key={`l-${index}`} marginTop={0} marginBottom={0}>
-        <Text color="cyan" dimColor>│ </Text>
-        <Text bold color="cyanBright">{renderInlineMarkdown(title)}</Text>
+      <Box key={`l-${index}`} flexDirection="row" marginTop={0} marginBottom={0}>
+        <Box flexShrink={0}><Text color="cyan" dimColor>│ </Text></Box>
+        <Box flexShrink={1}><Text bold color="cyanBright">{renderInlineMarkdown(title)}</Text></Box>
       </Box>
     );
   }
@@ -197,9 +197,9 @@ export function renderMarkdownLine(line: string, index: number, columns: number 
   if (/^##\s+(.+)$/.test(trimmed)) {
     const title = trimmed.replace(/^##\s+/, "").replace(/\s+#*$/, "");
     return (
-      <Box key={`l-${index}`} marginTop={0} marginBottom={0}>
-        <Text color="cyan" dimColor>│ </Text>
-        <Text bold color="cyan">{renderInlineMarkdown(title)}</Text>
+      <Box key={`l-${index}`} flexDirection="row" marginTop={0} marginBottom={0}>
+        <Box flexShrink={0}><Text color="cyan" dimColor>│ </Text></Box>
+        <Box flexShrink={1}><Text bold color="cyan">{renderInlineMarkdown(title)}</Text></Box>
       </Box>
     );
   }
@@ -208,9 +208,9 @@ export function renderMarkdownLine(line: string, index: number, columns: number 
   if (/^###\s+(.+)$/.test(trimmed)) {
     const title = trimmed.replace(/^###\s+/, "").replace(/\s+#*$/, "");
     return (
-      <Box key={`l-${index}`} marginTop={0} marginBottom={0}>
-        <Text color="cyan" dimColor>│ </Text>
-        <Text bold color="yellow">{renderInlineMarkdown(title)}</Text>
+      <Box key={`l-${index}`} flexDirection="row" marginTop={0} marginBottom={0}>
+        <Box flexShrink={0}><Text color="cyan" dimColor>│ </Text></Box>
+        <Box flexShrink={1}><Text bold color="yellow">{renderInlineMarkdown(title)}</Text></Box>
       </Box>
     );
   }
@@ -219,9 +219,9 @@ export function renderMarkdownLine(line: string, index: number, columns: number 
   if (/^#{4,6}\s+(.+)$/.test(trimmed)) {
     const title = trimmed.replace(/^#{4,6}\s+/, "").replace(/\s+#*$/, "");
     return (
-      <Box key={`l-${index}`} marginTop={0} marginBottom={0}>
-        <Text color="cyan" dimColor>│ </Text>
-        <Text bold color="white">{renderInlineMarkdown(title)}</Text>
+      <Box key={`l-${index}`} flexDirection="row" marginTop={0} marginBottom={0}>
+        <Box flexShrink={0}><Text color="cyan" dimColor>│ </Text></Box>
+        <Box flexShrink={1}><Text bold color="white">{renderInlineMarkdown(title)}</Text></Box>
       </Box>
     );
   }
@@ -230,9 +230,9 @@ export function renderMarkdownLine(line: string, index: number, columns: number 
   if (/^[-*_]{3,}$/.test(trimmed)) {
     const rule = createRule(columns, 76, 6);
     return (
-      <Box key={`l-${index}`} marginY={0}>
-        <Text color="cyan" dimColor>{symbols.rail} </Text>
-        <Text color="gray" dimColor>{rule}</Text>
+      <Box key={`l-${index}`} flexDirection="row" marginY={0}>
+        <Box flexShrink={0}><Text color="cyan" dimColor>{symbols.rail} </Text></Box>
+        <Box flexShrink={1}><Text color="gray" dimColor>{rule}</Text></Box>
       </Box>
     );
   }
@@ -241,9 +241,9 @@ export function renderMarkdownLine(line: string, index: number, columns: number 
   if (/^>\s*(.*)$/.test(trimmed)) {
     const quote = trimmed.replace(/^>\s*/, "");
     return (
-      <Box key={`l-${index}`} marginY={0}>
-        <Text color="cyan" dimColor>│ </Text>
-        <Text color="gray" italic>“ {renderInlineMarkdown(quote)} ”</Text>
+      <Box key={`l-${index}`} flexDirection="row" marginY={0}>
+        <Box flexShrink={0}><Text color="cyan" dimColor>│ </Text></Box>
+        <Box flexShrink={1}><Text color="gray" italic>“ {renderInlineMarkdown(quote)} ”</Text></Box>
       </Box>
     );
   }
@@ -254,11 +254,11 @@ export function renderMarkdownLine(line: string, index: number, columns: number 
     const indent = listMatch[1].length;
     const itemText = listMatch[3];
     return (
-      <Box key={`l-${index}`} marginY={0}>
-        <Text color="cyan" dimColor>│ </Text>
-        {indent > 0 && <Text>{" ".repeat(indent)}</Text>}
-        <Text color="cyan">• </Text>
-        <Text color="white" wrap="wrap">{renderInlineMarkdown(itemText)}</Text>
+      <Box key={`l-${index}`} flexDirection="row" marginY={0}>
+        <Box flexShrink={0}><Text color="cyan" dimColor>│ </Text></Box>
+        {indent > 0 && <Box flexShrink={0}><Text>{" ".repeat(indent)}</Text></Box>}
+        <Box flexShrink={0}><Text color="cyan">• </Text></Box>
+        <Box flexShrink={1}><Text color="white" wrap="wrap">{renderInlineMarkdown(itemText)}</Text></Box>
       </Box>
     );
   }
@@ -270,11 +270,11 @@ export function renderMarkdownLine(line: string, index: number, columns: number 
     const num = numMatch[2];
     const itemText = numMatch[3];
     return (
-      <Box key={`l-${index}`} marginY={0}>
-        <Text color="cyan" dimColor>│ </Text>
-        {indent > 0 && <Text>{" ".repeat(indent)}</Text>}
-        <Text color="cyan">{num}. </Text>
-        <Text color="white" wrap="wrap">{renderInlineMarkdown(itemText)}</Text>
+      <Box key={`l-${index}`} flexDirection="row" marginY={0}>
+        <Box flexShrink={0}><Text color="cyan" dimColor>│ </Text></Box>
+        {indent > 0 && <Box flexShrink={0}><Text>{" ".repeat(indent)}</Text></Box>}
+        <Box flexShrink={0}><Text color="cyan">{num}. </Text></Box>
+        <Box flexShrink={1}><Text color="white" wrap="wrap">{renderInlineMarkdown(itemText)}</Text></Box>
       </Box>
     );
   }
@@ -283,19 +283,19 @@ export function renderMarkdownLine(line: string, index: number, columns: number 
   if (trimmed.startsWith("[process-output]")) {
     const rawContent = trimmed.replace(/^\[process-output\]\s*/, "");
     return (
-      <Box key={`l-${index}`} marginY={0}>
-        <Text color="cyan" dimColor>│ </Text>
-        <Text color="yellow" bold>[process-output] </Text>
-        <Text color="gray" italic wrap="wrap">{renderInlineMarkdown(rawContent)}</Text>
+      <Box key={`l-${index}`} flexDirection="row" marginY={0}>
+        <Box flexShrink={0}><Text color="cyan" dimColor>│ </Text></Box>
+        <Box flexShrink={0}><Text color="yellow" bold>[process-output] </Text></Box>
+        <Box flexShrink={1}><Text color="gray" italic wrap="wrap">{renderInlineMarkdown(rawContent)}</Text></Box>
       </Box>
     );
   }
 
   // Standard line
   return (
-    <Box key={`l-${index}`}>
-      <Text color="cyan" dimColor>│ </Text>
-      <Text color="white" wrap="wrap">{renderInlineMarkdown(line)}</Text>
+    <Box key={`l-${index}`} flexDirection="row">
+      <Box flexShrink={0}><Text color="cyan" dimColor>│ </Text></Box>
+      <Box flexShrink={1}><Text color="white" wrap="wrap">{renderInlineMarkdown(line)}</Text></Box>
     </Box>
   );
 }

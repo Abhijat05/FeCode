@@ -2064,4 +2064,36 @@ describe("Activity Indicator Presets & Shimmer", () => {
     expect(getActivityDisplayLabel("thinking", 5100)).toBe("Planning next step…");
     expect(getActivityDisplayLabel("thinking", 5100, "Custom")).toBe("Custom");
   });
+
+  it("preserves │ gutter spacing on wrapped Markdown list items in MessageBubble", () => {
+    const content = [
+      "- Reveal mask math with a very long explanation that wraps across lines cleanly without collapsing gutter spacing",
+      "1. Cursor scale was invisible because outer wrapper clipped inner scale transform cleanly across lines"
+    ].join("\n");
+    const { lastFrame } = render(
+      <MessageBubble role="agent" content={content} columns={55} />
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("│ • Reveal");
+    expect(frame).toContain("│ 1. Cursor");
+    expect(frame).not.toContain("│•");
+    expect(frame).not.toContain("│1.");
+  });
+
+  it("truncates ultra-long commands in ApprovalPrompt to stay within compact terminal rows", () => {
+    const hugeCmd = `node -e "${"console.log('verifying');".repeat(25)}"`;
+    const { lastFrame } = render(
+      <ApprovalPrompt
+        toolName="execute_command"
+        arguments={{ command: hugeCmd }}
+        reason="Tool 'execute_command' requires approval for execute permission."
+        terminalRows={22}
+        onSubmit={() => {}}
+      />
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("⚠ Run command");
+    expect(frame).toContain("…");
+    expect(frame.split("\n").length).toBeLessThanOrEqual(20);
+  });
 });

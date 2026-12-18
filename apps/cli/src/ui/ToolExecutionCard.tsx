@@ -1,6 +1,7 @@
 import React from "react";
-import { Box, Text } from "ink";
+import { Box, Text, useStdout } from "ink";
 import { symbols } from "./symbols.js";
+import { truncateText } from "./AppShell.js";
 import { getToolBadgeInfo } from "./toolBadgingUtils.js";
 
 export interface ToolCallRecord {
@@ -80,6 +81,9 @@ export function summarizeExplorations(tools: ToolCallRecord[]): ExplorationSumma
 
 export const ToolExecutionCard: React.FC<ToolExecutionCardProps> = ({ toolCall }) => {
   const { name, target, status, durationMs, error, summary } = toolCall;
+  const { stdout } = useStdout();
+  const cols = stdout?.columns ?? 80;
+  const maxDetailLen = Math.max(24, cols - 26);
   const badgeInfo = getToolBadgeInfo(name);
   const cleanName = getCleanToolName(name);
   const durationText = formatToolDuration(durationMs);
@@ -88,40 +92,51 @@ export const ToolExecutionCard: React.FC<ToolExecutionCardProps> = ({ toolCall }
   const isError = status === "error";
   const isRunning = status === "running";
 
+  const normalizedError = error ? error.replace(/\s+/g, " ").trim() : undefined;
+  const errorReserve = isError && normalizedError ? Math.min(34, normalizedError.length + 4) : 0;
+  const targetMaxLen = Math.max(18, maxDetailLen - errorReserve - (durationText ? durationText.length + 3 : 0));
+
+  const displayTarget = target
+    ? truncateText(target.replace(/\s+/g, " ").trim(), targetMaxLen)
+    : undefined;
+  const displayError = normalizedError
+    ? truncateText(normalizedError, Math.max(18, Math.min(36, maxDetailLen - 16)))
+    : undefined;
+
   return (
     <Box flexDirection="row" marginY={0}>
-      <Box marginRight={1}>
+      <Box marginRight={1} flexShrink={0}>
         {isSuccess && <Text color="green">{symbols.check}</Text>}
         {isError && <Text color="red">{symbols.fail}</Text>}
         {isRunning && <Text color="cyan">{symbols.play}</Text>}
       </Box>
 
-      <Box marginRight={1}>
+      <Box marginRight={1} flexShrink={0}>
         <Text color={badgeInfo.color} bold>
           {cleanName}
         </Text>
       </Box>
 
-      {target && (
-        <Box marginRight={1}>
-          <Text color="white">{target}</Text>
+      {displayTarget && (
+        <Box marginRight={1} flexShrink={1}>
+          <Text color="white">{displayTarget}</Text>
         </Box>
       )}
 
       {summary && (
-        <Box marginRight={1}>
+        <Box marginRight={1} flexShrink={1}>
           <Text color="gray">({summary})</Text>
         </Box>
       )}
 
-      {isError && error && (
-        <Box marginRight={1}>
-          <Text color="red">({error})</Text>
+      {isError && displayError && (
+        <Box marginRight={1} flexShrink={1}>
+          <Text color="red">({displayError})</Text>
         </Box>
       )}
 
       {durationText && (
-        <Box>
+        <Box flexShrink={0}>
           <Text color="gray">· {durationText}</Text>
         </Box>
       )}
@@ -133,11 +148,13 @@ export interface ToolExecutionGroupProps {
   toolCalls: ToolCallRecord[];
   isScrolled?: boolean;
   expanded?: boolean;
+  maxVisibleLines?: number;
 }
 
 export const ToolExecutionGroup: React.FC<ToolExecutionGroupProps> = ({
   toolCalls,
-  expanded = false
+  expanded = false,
+  maxVisibleLines
 }) => {
   if (!toolCalls || toolCalls.length === 0) return null;
 
@@ -209,6 +226,33 @@ export const ToolExecutionGroup: React.FC<ToolExecutionGroupProps> = ({
   const explorationSummary = routineReads.length >= 2 ? summarizeExplorations(routineReads) : null;
   const readsToRender = explorationSummary ? [] : routineReads;
 
+  const lineBudget =
+    !expanded && maxVisibleLines !== undefined
+      ? Math.max(4, maxVisibleLines - 2)
+      : undefined;
+  const maxVisibleMutations = expanded
+    ? mutations.length
+    : lineBudget !== undefined
+      ? Math.max(1, Math.min(4, lineBudget - 2))
+      : 5;
+  const maxVisibleCommands = expanded
+    ? otherSuccesses.length
+    : lineBudget !== undefined
+      ? Math.max(1, Math.min(3, Math.floor(lineBudget / 3)))
+      : 3;
+  const maxVisibleFailures = expanded
+    ? failures.length
+    : lineBudget !== undefined
+      ? Math.max(1, Math.min(3, Math.floor(lineBudget / 3)))
+      : 4;
+
+  const visibleMutations = mutations.slice(-maxVisibleMutations);
+  const hiddenMutationsCount = Math.max(0, mutations.length - visibleMutations.length);
+  const visibleCommands = otherSuccesses.slice(-maxVisibleCommands);
+  const hiddenCommandsCount = Math.max(0, otherSuccesses.length - visibleCommands.length);
+  const visibleFailures = failures.slice(-maxVisibleFailures);
+  const hiddenFailuresCount = Math.max(0, failures.length - visibleFailures.length);
+
   return (
     <Box flexDirection="column" marginY={0}>
       <Box>
@@ -242,8 +286,13 @@ export const ToolExecutionGroup: React.FC<ToolExecutionGroupProps> = ({
           </Box>
         ))}
 
-        {/* All file mutations (high signal) */}
-        {mutations.map((tc) => (
+        {/* File mutations (bounded to recent items so Ink viewport never overflows) */}
+        {hiddenMutationsCount > 0 && (
+          <Box flexDirection="row">
+            <Text color="gray">│ … and {hiddenMutationsCount} earlier file change{hiddenMutationsCount === 1 ? "" : "s"}</Text>
+          </Box>
+        )}
+        {visibleMutations.map((tc) => (
           <Box key={tc.id} flexDirection="row">
             <Text color="gray">│ </Text>
             <ToolExecutionCard toolCall={tc} />
@@ -251,20 +300,25 @@ export const ToolExecutionGroup: React.FC<ToolExecutionGroupProps> = ({
         ))}
 
         {/* Other command executions (capped to recent if many) */}
-        {otherSuccesses.slice(-3).map((tc) => (
+        {hiddenCommandsCount > 0 && (
+          <Box flexDirection="row">
+            <Text color="gray">│ … and {hiddenCommandsCount} earlier command{hiddenCommandsCount === 1 ? "" : "s"}</Text>
+          </Box>
+        )}
+        {visibleCommands.map((tc) => (
           <Box key={tc.id} flexDirection="row">
             <Text color="gray">│ </Text>
             <ToolExecutionCard toolCall={tc} />
           </Box>
         ))}
-        {otherSuccesses.length > 3 && (
+
+        {/* Failures (spotlighted, capped on massive failure runs) */}
+        {hiddenFailuresCount > 0 && (
           <Box flexDirection="row">
-            <Text color="gray">│ … and {otherSuccesses.length - 3} earlier commands</Text>
+            <Text color="gray">│ … and {hiddenFailuresCount} earlier failure{hiddenFailuresCount === 1 ? "" : "s"}</Text>
           </Box>
         )}
-
-        {/* All failures (always spotlighted) */}
-        {failures.map((tc) => (
+        {visibleFailures.map((tc) => (
           <Box key={tc.id} flexDirection="row">
             <Text color="gray">│ </Text>
             <ToolExecutionCard toolCall={tc} />

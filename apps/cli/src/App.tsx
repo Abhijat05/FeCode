@@ -478,7 +478,32 @@ export const App: React.FC<AppProps> = ({
 
   const isTestEnv = Boolean(process.env.VITEST);
   const shouldClampResponses = clampResponses ?? !isTestEnv;
-  const terminalRows = process.stdout?.rows || 24;
+  const [terminalDimensions, setTerminalDimensions] = useState<{
+    rows: number;
+    columns: number;
+  }>(() => ({
+    rows: process.stdout?.rows || 24,
+    columns: process.stdout?.columns || 80
+  }));
+
+  useEffect(() => {
+    const stdout = process.stdout;
+    if (isTestEnv || !stdout?.isTTY || typeof stdout.on !== "function") return;
+    const handleResize = () => {
+      setTerminalDimensions({
+        rows: stdout.rows || 24,
+        columns: stdout.columns || 80
+      });
+    };
+    stdout.on("resize", handleResize);
+    return () => {
+      stdout.off?.("resize", handleResize);
+      stdout.removeListener?.("resize", handleResize);
+    };
+  }, [isTestEnv]);
+
+  const terminalRows = terminalDimensions.rows;
+  const terminalColumns = terminalDimensions.columns;
 
   const commandSuggestions: CommandDef[] =
     activeView === "main" && !isGenerating && !hasModal && query.startsWith("/") && !query.includes(" ")
@@ -488,7 +513,14 @@ export const App: React.FC<AppProps> = ({
   const paletteHeight = commandSuggestions.length > 0
     ? (terminalRows <= 24 ? 6 : Math.min(8, Math.max(4, terminalRows - 20)))
     : 0;
-  const availableTurnRows = Math.max(2, terminalRows - 14 - paletteHeight);
+  const currentStepRows =
+    activeView === "main" && !hasModal && isGenerating ? 3 : 0;
+  const thinkingIndicatorRows =
+    activeView === "main" && !hasModal && isGenerating ? 1 : 0;
+  const availableTurnRows = Math.max(
+    4,
+    terminalRows - 8 - currentStepRows - thinkingIndicatorRows - paletteHeight
+  );
 
   useEffect(() => {
     return () => {
@@ -509,17 +541,35 @@ export const App: React.FC<AppProps> = ({
     };
   }, [isTestEnv]);
 
-  const { visibleTurns, hiddenTurnsCount } = useMemo(() => {
+  const { visibleTurns, hiddenTurnsCount, activeTurnMaxToolLines } = useMemo(() => {
     if (!shouldClampResponses || turns.length === 0) {
-      return { visibleTurns: turns, hiddenTurnsCount: 0 };
+      return { visibleTurns: turns, hiddenTurnsCount: 0, activeTurnMaxToolLines: undefined };
     }
+    const effectiveCols = Math.max(30, terminalColumns - 6);
+    const countWrappedLines = (text: string) => {
+      if (!text) return 0;
+      return text.split("\n").reduce((acc, line) => acc + Math.max(1, Math.ceil(line.length / effectiveCols)), 0);
+    };
+    const estimateToolLines = (toolCalls?: ToolCallRecord[]) => {
+      if (!toolCalls || toolCalls.length === 0) return 0;
+      if (toolCalls.length <= 2) return toolCalls.length;
+      if (toolCalls.length === 3) return 5;
+      // Tier-1 smart collapse + capped mutations/failures keeps group bounded
+      return Math.min(12, toolCalls.length + 2);
+    };
+
     let accumulatedLines = 0;
     let startIndex = turns.length - 1;
     for (let i = turns.length - 1; i >= 0; i--) {
       const turn = turns[i];
-      const pLines = (turn.prompt || "").split("\n").length;
-      const rLines = (turn.response || "").split("\n").length;
-      const total = pLines + rLines + 4;
+      const pLines = 1 + countWrappedLines(turn.prompt || "");
+      const visibleResp = turn.toolCalls?.length
+        ? (turn.response || "").replace(/^✓\s+[^\n]+\s+executed\n?/gm, "")
+        : (turn.response || "");
+      const rLines = visibleResp ? 1 + countWrappedLines(visibleResp) : 0;
+      const thinkingLines = turn.thinkingMs && turn.thinkingMs > 0 ? (turn.thinkingSummary ? 2 : 1) : 0;
+      const toolLines = estimateToolLines(turn.toolCalls);
+      const total = pLines + thinkingLines + toolLines + rLines + (i < turns.length - 1 ? 2 : 0);
       if (accumulatedLines + total > availableTurnRows && i < turns.length - 1) {
         break;
       }
@@ -527,12 +577,23 @@ export const App: React.FC<AppProps> = ({
       startIndex = i;
     }
     const sliced = turns.slice(startIndex);
-    if (shouldClampResponses && sliced.length > 0 && isGenerating) {
+    let maxToolLinesForActive: number | undefined;
+    if (sliced.length > 0 && isGenerating) {
       const lastIdx = sliced.length - 1;
       const last = sliced[lastIdx];
-      const rLines = (last.response || "").split("\n");
-      const pLinesCount = (last.prompt || "").split("\n").length;
-      const maxRespLines = Math.max(3, availableTurnRows - pLinesCount - 4);
+      const pLinesCount = 1 + countWrappedLines(last.prompt || "");
+      const thinkingLines = last.thinkingMs && last.thinkingMs > 0 ? (last.thinkingSummary ? 2 : 1) : 0;
+      const hasTools = Boolean(last.toolCalls && last.toolCalls.length > 0);
+      const visibleResp = hasTools
+        ? (last.response || "").replace(/^✓\s+[^\n]+\s+executed\n?/gm, "")
+        : (last.response || "");
+      const rLines = visibleResp ? visibleResp.split("\n") : [];
+      const maxToolBudget = Math.max(4, availableTurnRows - pLinesCount - thinkingLines - (rLines.length > 0 ? 3 : 1));
+      if (hasTools) {
+        maxToolLinesForActive = maxToolBudget;
+      }
+      const actualToolLines = hasTools ? Math.min(maxToolBudget, estimateToolLines(last.toolCalls)) : 0;
+      const maxRespLines = Math.max(2, availableTurnRows - pLinesCount - thinkingLines - actualToolLines - 2);
       if (rLines.length > maxRespLines) {
         sliced[lastIdx] = {
           ...last,
@@ -542,9 +603,10 @@ export const App: React.FC<AppProps> = ({
     }
     return {
       visibleTurns: sliced,
-      hiddenTurnsCount: startIndex
+      hiddenTurnsCount: startIndex,
+      activeTurnMaxToolLines: maxToolLinesForActive
     };
-  }, [turns, shouldClampResponses, availableTurnRows, isGenerating, responseScrollOffset]);
+  }, [turns, shouldClampResponses, availableTurnRows, terminalColumns, isGenerating, responseScrollOffset]);
 
   const handleQueryChange = (rawVal: string) => {
     if (scrollOffset > 0 || responseScrollOffset > 0) {
@@ -3104,6 +3166,7 @@ export const App: React.FC<AppProps> = ({
       const activeToolCalls = new Map<string, { id: string; name: string; target?: string; startedAt: number }>();
       let pendingTextChunk = "";
       let pendingUiTextChunk = "";
+      let sawToolSinceLastText = false;
       let lastRenderMs = 0;
       const THROTTLE_MS = isTestEnv ? 0 : 50;
 
@@ -3209,6 +3272,10 @@ export const App: React.FC<AppProps> = ({
               /<\/?(?:think|thinking)>/g,
               ""
             );
+            const prependSeparator = sawToolSinceLastText && sanitizedChunk.trim().length > 0;
+            if (prependSeparator) {
+              sawToolSinceLastText = false;
+            }
             return prev.map((t) =>
               t.id === turnId
                 ? {
@@ -3226,7 +3293,13 @@ export const App: React.FC<AppProps> = ({
                         : isFirstToken && elapsed > 500
                           ? elapsed
                           : undefined,
-                    response: t.response + sanitizedChunk
+                    response:
+                      prependSeparator &&
+                      t.response &&
+                      !t.response.endsWith("\n") &&
+                      !sanitizedChunk.startsWith("\n")
+                        ? t.response + "\n\n" + sanitizedChunk
+                        : t.response + sanitizedChunk
                   }
                 : t
             );
@@ -3358,6 +3431,7 @@ export const App: React.FC<AppProps> = ({
           });
           notifyApprovalRequired("checkpoint");
         } else if (event.type === "tool_call") {
+          sawToolSinceLastText = true;
           if (toolHoldTimerRef.current) {
             clearTimeout(toolHoldTimerRef.current);
             toolHoldTimerRef.current = null;
@@ -3403,6 +3477,7 @@ export const App: React.FC<AppProps> = ({
           };
 
           if (isSuccess) {
+            sawToolSinceLastText = true;
             setTurns((prev) =>
               prev.map((t) =>
                 t.id === turnId
@@ -3411,7 +3486,8 @@ export const App: React.FC<AppProps> = ({
                       toolCalls: [...(t.toolCalls || []), toolRecord],
                       response: t.response.includes(`✓ ${toolName}`)
                         ? t.response
-                        : t.response + `✓ ${toolName} executed\n`
+                        : (t.response && !t.response.endsWith("\n") ? t.response + "\n" : t.response) +
+                          `✓ ${toolName} executed\n`
                     }
                   : t
               )
@@ -4190,8 +4266,8 @@ export const App: React.FC<AppProps> = ({
         />
       )}
 
-      {/* Active step & tool execution view */}
-      {isGenerating && uiState?.activeTool && (
+      {/* Active step & tool execution view (hidden when a modal or secondary view is active) */}
+      {activeView === "main" && !hasModal && isGenerating && uiState?.activeTool && (
         <CurrentStepView
           toolName={uiState.activeTool.toolName}
           target={uiState.activeTool.target}
@@ -4282,6 +4358,11 @@ export const App: React.FC<AppProps> = ({
                     thinkingTokens={turn.thinkingTokens}
                     thinkingSummary={turn.thinkingSummary}
                     toolCalls={turn.toolCalls}
+                    maxToolLines={
+                      idx === visibleTurns.length - 1
+                        ? activeTurnMaxToolLines
+                        : undefined
+                    }
                   />
                 ))}
 

@@ -189,5 +189,36 @@ describe("ToolExecutionCard", () => {
       expect(output).toContain("README.md");
       expect(output).not.toContain("Explored");
     });
+
+    it("caps large mutation lists cleanly and keeps Exec label intact on long commands", () => {
+      const toolCalls = [
+        ...Array.from({ length: 12 }, (_, i) => ({
+          id: `edit-${i}`,
+          name: "edit_file",
+          target: `styles.css`,
+          status: "success" as const,
+          durationMs: 1200
+        })),
+        {
+          id: "exec-long",
+          name: "execute_command",
+          target: `node -e "${"console.log(1);".repeat(25)}"`,
+          status: "error" as const,
+          error: "Command exited with non-zero status code: 1",
+          durationMs: 3400
+        }
+      ];
+
+      const { lastFrame } = render(
+        <ToolExecutionGroup toolCalls={toolCalls} maxVisibleLines={9} />
+      );
+      const output = lastFrame() || "";
+      expect(output).toContain("13 tool calls");
+      expect(output).toContain("earlier file changes");
+      expect(output).toContain("Exec");
+      expect(output).toContain("└");
+      // Tool name "Exec" must never be squished/split across lines
+      expect(output).not.toMatch(/\bExe\s+c\b/);
+    });
   });
 });

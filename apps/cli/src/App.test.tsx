@@ -4243,5 +4243,102 @@ describe("CLI App Component", () => {
         "chunk 1 line 1\nchunk 1 line 2\nchunk 2 line 3\nchunk 2 line 4\nchunk 3 line 5"
       );
     });
+
+    it("hides CurrentStepView while ApprovalPrompt is open and avoids duplicate command display", async () => {
+      const mockAgent = new MockAgent();
+      const resolver = new InteractiveApprovalResolver();
+
+      mockAgent.runFn = async function* () {
+        yield {
+          type: "tool_call",
+          call: {
+            id: "call-cmd-1",
+            name: "execute_command",
+            arguments: { command: "node -e 'console.log(1)'" }
+          }
+        };
+        yield {
+          type: "approval_required",
+          request: {
+            id: "req-no-dup",
+            toolName: "execute_command",
+            category: "execute",
+            arguments: { command: "node -e 'console.log(1)'" },
+            reason: "Tool 'execute_command' requires approval for execute permission."
+          }
+        };
+        await resolver.resolve({
+          id: "req-no-dup",
+          toolName: "execute_command",
+          category: "execute",
+          arguments: { command: "node -e 'console.log(1)'" },
+          reason: "Tool 'execute_command' requires approval for execute permission."
+        });
+        yield {
+          type: "tool_result",
+          callId: "call-cmd-1",
+          result: { callId: "call-cmd-1", success: true, output: "1" }
+        };
+        yield { type: "text", content: "Finished command." };
+        yield { type: "done" };
+      };
+
+      const { lastFrame, stdin } = render(
+        <App agent={mockAgent} approvalResolver={resolver} cwd="/test" />
+      );
+      await delay(50);
+
+      await typeAndSubmit(stdin, "run check");
+      await delay(100);
+
+      const approvalFrame = lastFrame() ?? "";
+      expect(approvalFrame).toContain("⚠ Run command");
+      expect(approvalFrame).toContain("Risk: elevated");
+      expect(approvalFrame).not.toContain("Current Operation:");
+      expect(approvalFrame).not.toContain("Risk: low");
+
+      stdin.write("y");
+      await delay(200);
+
+      const finalFrame = lastFrame() ?? "";
+      expect(finalFrame).toContain("Finished command.");
+      expect(finalFrame).toContain("completed");
+      expect(finalFrame).not.toContain("⚠ approval required");
+    });
+
+    it("separates cross-tool narrative text and bounds tool tree under clamped viewport", async () => {
+      const mockAgent = new MockAgent();
+      mockAgent.runFn = async function* () {
+        yield { type: "text", content: "Step one summary." };
+        for (let i = 0; i < 12; i++) {
+          yield {
+            type: "tool_call",
+            call: { id: `c-${i}`, name: "edit_file", arguments: { path: "styles.css" } }
+          };
+          yield {
+            type: "tool_result",
+            callId: `c-${i}`,
+            result: { callId: `c-${i}`, success: true, output: "ok" }
+          };
+        }
+        yield { type: "text", content: "Step two summary." };
+        yield { type: "done" };
+      };
+
+      const { lastFrame, stdin } = render(
+        <App agent={mockAgent} cwd="/test" clampResponses={true} />
+      );
+      await delay(50);
+
+      await typeAndSubmit(stdin, "edit styles");
+      await delay(150);
+
+      const frame = lastFrame() ?? "";
+      expect(frame).toContain("Step one summary.");
+      expect(frame).toContain("Step two summary.");
+      expect(frame).not.toContain("Step one summary.Step two summary.");
+      expect(frame).toContain("earlier file changes");
+      expect(frame.match(/FeCode/g)?.length).toBe(1);
+    });
   });
 });

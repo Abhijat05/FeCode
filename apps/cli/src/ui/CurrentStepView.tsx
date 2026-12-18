@@ -1,11 +1,12 @@
 import React from "react";
-import { Box, Text } from "ink";
+import { Box, Text, useStdout } from "ink";
 import {
   getRiskColor,
   getToolBadgeInfo,
   formatCompactToolInvocation
 } from "./toolBadgingUtils.js";
 import { symbols } from "./symbols.js";
+import { truncateText } from "./AppShell.js";
 import { useAnimationClock } from "./spinnerUtils.js";
 import { ActivitySprite } from "./ThinkingIndicator.js";
 
@@ -46,6 +47,22 @@ export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
       : "Current Operation:";
 
   const now = useAnimationClock(true, 90);
+  const { stdout } = useStdout();
+  const cols = stdout?.columns ?? 80;
+  const maxContentLen = Math.max(24, cols - 20);
+  const sanitizeSingleLine = (val?: string) =>
+    val ? val.replace(/\s+/g, " ").trim() : undefined;
+  const headerLabel = truncateText(
+    sanitizeSingleLine(title || toolName || command) || "",
+    Math.max(24, cols - 32)
+  );
+  const compactInvocation = truncateText(
+    sanitizeSingleLine(formatCompactToolInvocation(toolName || "", target, command)) || "",
+    maxContentLen
+  );
+  const compactObjective = objective
+    ? truncateText(sanitizeSingleLine(objective) || "", maxContentLen)
+    : undefined;
 
   return (
     <Box
@@ -63,7 +80,7 @@ export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
               trailingSpace={true}
             />
             <Text bold color="cyan">{stepPrefix} </Text>
-            <Text bold color="white">{title || toolName || command}</Text>
+            <Text bold color="white">{headerLabel}</Text>
           </Text>
         </Box>
         <Box>
@@ -74,10 +91,10 @@ export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
         </Box>
       </Box>
 
-      {objective && (
+      {compactObjective && (
         <Box marginTop={0}>
           <Text color="gray">Goal: </Text>
-          <Text color="white">{objective}</Text>
+          <Text color="white">{compactObjective}</Text>
         </Box>
       )}
 
@@ -87,12 +104,12 @@ export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
             <Text color={getToolBadgeInfo(toolName).color} bold>
               [{getToolBadgeInfo(toolName).label.toUpperCase()}]{" "}
             </Text>
-            <Text bold color="white">{formatCompactToolInvocation(toolName, target, command)}</Text>
+            <Text bold color="white">{compactInvocation}</Text>
           </Box>
         )}
         {!toolName && command && (
           <Box marginRight={2}>
-            <Text color="yellow">{symbols.dot} bash({command})</Text>
+            <Text color="yellow">{symbols.dot} {truncateText(`bash(${sanitizeSingleLine(command) || ""})`, maxContentLen)}</Text>
           </Box>
         )}
         {checkpointRequired && (

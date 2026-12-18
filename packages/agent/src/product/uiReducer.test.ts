@@ -246,4 +246,40 @@ describe("Phase 5AC — Deterministic UI State Reducer", () => {
     expect(state.messages[0].sender).toBe("assistant");
     expect(state.messages[0].text).toBe("Hello world!");
   });
+
+  it("clears awaiting_step_approval on tool_result and updates status on blocked task_summary", () => {
+    let state = createInitialUIState({ cwd: "/repo" });
+    state = reduceUIState(state, { type: "run_started", runId: "run-1" });
+    state = reduceUIState(state, {
+      type: "approval_required",
+      request: {
+        id: "req-1",
+        toolName: "execute_command",
+        category: "execute",
+        arguments: { command: "npm test" },
+        reason: "Needs approval"
+      }
+    });
+    expect(state.status).toBe("awaiting_step_approval");
+    expect(state.pendingApproval).toBeDefined();
+
+    state = reduceUIState(state, {
+      type: "tool_result",
+      callId: "c1",
+      result: { success: true, output: "ok" }
+    });
+    expect(state.status).toBe("executing");
+    expect(state.pendingApproval).toBeUndefined();
+
+    state = reduceUIState(state, {
+      type: "task_summary",
+      summary: {
+        runId: "run-1",
+        status: "blocked",
+        verificationAttempts: 3,
+        maxVerificationAttempts: 3
+      } as never
+    });
+    expect(state.status).toBe("blocked");
+  });
 });

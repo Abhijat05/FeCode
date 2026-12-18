@@ -1,6 +1,7 @@
 import React from "react";
-import { Box, Text } from "ink";
+import { Box, Text, useStdout } from "ink";
 import { formatCwd } from "./pathUtils.js";
+import { truncateText } from "./AppShell.js";
 import { symbols } from "./symbols.js";
 
 export interface HeaderProps {
@@ -60,6 +61,12 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
+  const { stdout } = useStdout();
+  const cols = stdout?.columns ?? 120;
+  const formattedCwd = cwd ? formatCwd(cwd) : undefined;
+  const displayCwd = formattedCwd
+    ? truncateText(formattedCwd, Math.max(18, Math.floor(cols * 0.42)))
+    : undefined;
   const modelInfo = providerName && modelName ? `${providerName}:${modelName}` : undefined;
 
   const formatElapsed = (ms?: number) => {
@@ -115,12 +122,12 @@ export const Header: React.FC<HeaderProps> = ({
       marginBottom={0}
       flexWrap="wrap"
     >
-      <Box flexDirection="row" flexWrap="wrap">
+      <Box flexDirection="row" flexWrap="wrap" flexShrink={1}>
         <Box marginRight={1}><Text bold color="cyan">FeCode</Text></Box>
         <Box marginRight={1}><Text bold color="white">{projectName}</Text></Box>
         {branchDisplay && <Box marginRight={1}>{branchDisplay}</Box>}
         {modelInfo && <Box marginRight={1}><Text color="gray">({modelInfo})</Text></Box>}
-        {cwd && <Box marginRight={1}><Text color="gray">{formatCwd(cwd)}</Text></Box>}
+        {displayCwd && <Box marginRight={1}><Text color="gray">{displayCwd}</Text></Box>}
       </Box>
 
       <Box flexDirection="row" flexShrink={0}>

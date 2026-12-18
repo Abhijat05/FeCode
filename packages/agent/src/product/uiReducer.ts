@@ -458,6 +458,10 @@ export function reduceUIState(state: UIState, event: AgentEvent): UIState {
     }
 
     case "tool_started": {
+      if (!isTerminal && next.status === "awaiting_step_approval") {
+        next.status = "executing";
+        next.pendingApproval = undefined;
+      }
       next.activeTool = {
         callId: event.callId,
         toolName: event.toolName,
@@ -477,6 +481,10 @@ export function reduceUIState(state: UIState, event: AgentEvent): UIState {
     case "tool_completed":
     case "tool_result": {
       next.activeTool = undefined;
+      if (!isTerminal && next.status === "awaiting_step_approval") {
+        next.status = "executing";
+        next.pendingApproval = undefined;
+      }
       break;
     }
 
@@ -681,9 +689,32 @@ export function reduceUIState(state: UIState, event: AgentEvent): UIState {
       break;
     }
 
-    case "done": {
+    case "task_summary": {
+      next.pendingApproval = undefined;
+      next.activeTool = undefined;
       if (!isTerminal) {
-        if (next.status === "executing" || next.status === "verifying") {
+        if (event.summary.status === "blocked") {
+          next.status = "blocked";
+        } else if (event.summary.status === "cancelled") {
+          next.status = "cancelled";
+          next.lifecycleState = "cancelled";
+        } else if (event.summary.status === "completed" && next.status !== "idle") {
+          next.status = "completed";
+          next.lifecycleState = "completed";
+        }
+      }
+      break;
+    }
+
+    case "done": {
+      next.pendingApproval = undefined;
+      next.activeTool = undefined;
+      if (!isTerminal) {
+        if (
+          next.status === "executing" ||
+          next.status === "verifying" ||
+          next.status === "awaiting_step_approval"
+        ) {
           next.status = "completed";
           next.lifecycleState = "completed";
         }

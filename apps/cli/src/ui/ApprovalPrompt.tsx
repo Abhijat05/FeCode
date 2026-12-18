@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { Box, Text, useInput } from "ink";
+import { Box, Text, useInput, useStdout } from "ink";
 import { getToolBadgeInfo, getRiskColor } from "./toolBadgingUtils.js";
+import { truncateText } from "./AppShell.js";
 import { symbols } from "./symbols.js";
 
 export interface ChangeReviewItem {
@@ -74,12 +75,16 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
   const [selectedIndex, setSelectedIndex] = useState<number>(defaultIndex ?? 1);
   const [diffOffset, setDiffOffset] = useState<number>(0);
 
+  const { stdout } = useStdout();
+  const cols = stdout?.columns ?? 80;
   const effectiveRows =
     terminalRows ??
     (typeof process !== "undefined" && process.stdout?.rows
       ? process.stdout.rows
       : 24);
-  const maxVisibleTargets = 5;
+  const maxVisibleTargets = Math.max(2, Math.min(5, effectiveRows - 14));
+  const maxCommandPreviewChars = Math.max(120, (cols - 16) * Math.max(2, Math.min(4, effectiveRows - 14)));
+  const maxCommandMultiLines = Math.max(2, Math.min(6, effectiveRows - 14));
 
   const primaryDiff =
     changeReview?.files?.find((f) => f.diff)?.diff || diff || "";
@@ -224,7 +229,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
       borderStyle="round"
       borderColor="yellow"
       paddingX={1}
-      marginY={1}
+      marginY={effectiveRows <= 26 ? 0 : 1}
     >
       <Box marginBottom={0} justifyContent="space-between">
         <Text bold color="yellow">
@@ -263,18 +268,32 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
           <Box marginTop={0} flexDirection="column">
             <Text color="gray">Command:</Text>
             <Box marginLeft={2} flexDirection="column">
-              {effectiveCommand.split(/\r?\n/).map((line, idx) => (
-                <Text key={`cmd-line-${idx}`} bold color="yellow">
-                  {line}
-                </Text>
-              ))}
+              {(() => {
+                const cmdLines = effectiveCommand.split(/\r?\n/);
+                const shown = cmdLines.slice(0, maxCommandMultiLines);
+                const extra = cmdLines.length - shown.length;
+                return (
+                  <>
+                    {shown.map((line, idx) => (
+                      <Text key={`cmd-line-${idx}`} bold color="yellow">
+                        {truncateText(line, Math.max(30, cols - 10))}
+                      </Text>
+                    ))}
+                    {extra > 0 && (
+                      <Text color="gray" dimColor>
+                        {symbols.ellipsis} (+{extra} more line{extra === 1 ? "" : "s"})
+                      </Text>
+                    )}
+                  </>
+                );
+              })()}
             </Box>
           </Box>
         ) : (
           <Box marginTop={0}>
             <Text color="gray">Command: </Text>
             <Text bold color="yellow">
-              {effectiveCommand}
+              {truncateText(effectiveCommand, maxCommandPreviewChars)}
             </Text>
           </Box>
         )
@@ -284,7 +303,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
         <Box marginTop={0}>
           <Text color="gray">Target: </Text>
           <Text bold color="cyan">
-            {effectiveTarget}
+            {truncateText(effectiveTarget, Math.max(30, cols - 14))}
           </Text>
         </Box>
       )}
@@ -292,7 +311,9 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
       {reason && (
         <Box marginTop={0}>
           <Text color="gray">Reason: </Text>
-          <Text color="white">{reason}</Text>
+          <Text color="white">
+            {truncateText(reason.replace(/\s+/g, " ").trim(), Math.max(40, (cols - 14) * 2))}
+          </Text>
         </Box>
       )}
 

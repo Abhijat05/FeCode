@@ -15,6 +15,7 @@ export interface TurnViewProps {
   thinkingTokens?: number;
   thinkingSummary?: string;
   toolCalls?: ToolCallRecord[];
+  maxToolLines?: number;
   columns?: number;
 }
 
@@ -28,6 +29,7 @@ const TurnViewComponent: React.FC<TurnViewProps> = ({
   thinkingTokens,
   thinkingSummary,
   toolCalls,
+  maxToolLines,
   columns: explicitColumns
 }) => {
   const { stdout } = useStdout();
@@ -59,7 +61,7 @@ const TurnViewComponent: React.FC<TurnViewProps> = ({
       {/* Tool execution cards if any */}
       {toolCalls && toolCalls.length > 0 && (
         <Box marginLeft={1} marginY={0}>
-          <ToolExecutionGroup toolCalls={toolCalls} />
+          <ToolExecutionGroup toolCalls={toolCalls} maxVisibleLines={maxToolLines} />
         </Box>
       )}
 
