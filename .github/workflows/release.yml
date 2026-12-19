@@ -1,0 +1,182 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to verify and publish (e.g. v1.2.1)"
+        required: true
+        type: string
+      dry_run:
+        description: "Verify and build artifacts without publishing to npm or creating a GitHub Release"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref || inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify & Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
+
+    steps:
+      - name: Resolve release tag
+        id: resolve
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="${{ inputs.tag }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *-* ]]; then
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository at tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.resolve.outputs.tag }}
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run lint & typecheck
+        run: |
+          npm run lint
+          npm run typecheck
+
+      - name: Build monorepo packages
+        run: npm run build
+
+      - name: Verify release version integrity & extract changelog
+        run: |
+          node scripts/ci/check-release-integrity.mjs \
+            --tag "${{ steps.resolve.outputs.tag }}" \
+            --check-bundle \
+            --write-notes release-artifacts/RELEASE_NOTES.md
+
+      - name: Run test suite
+        run: npm test
+
+      - name: Run CLI package smoke test
+        run: node scripts/ci/smoke-test-package.mjs
+
+      - name: Pack release tarball & checksums
+        run: |
+          mkdir -p release-artifacts
+          npm pack --workspace=apps/cli --pack-destination=release-artifacts
+          (cd release-artifacts && sha256sum *.tgz > SHA256SUMS.txt)
+
+      - name: Upload verified release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts/
+          retention-days: 7
+
+  publish-npm:
+    name: Publish to npm
+    needs: verify
+    if: ${{ github.event_name == 'push' || inputs.dry_run != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: npm-release
+      url: https://www.npmjs.com/package/fecode-cli
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Setup Node.js 22 for npm publishing
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Download verified release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+
+      - name: Ensure npm supports OIDC Trusted Publishing when NPM_TOKEN is unset
+        shell: bash
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NPM_TOKEN:-}" ]; then
+            npm install -g npm@latest
+          fi
+
+      - name: Publish verified tarball with provenance
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          TARBALL="$(ls release-artifacts/*.tgz | head -n 1)"
+          DIST_TAG="latest"
+          if [ "${{ needs.verify.outputs.is_prerelease }}" = "true" ]; then
+            DIST_TAG="next"
+          fi
+          npm publish "$TARBALL" --tag "$DIST_TAG" --provenance --access public
+
+  github-release:
+    name: Create GitHub Release
+    needs: [verify, publish-npm]
+    if: ${{ github.event_name == 'push' || inputs.dry_run != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download verified release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+
+      - name: Create GitHub Release with artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ needs.verify.outputs.tag }}"
+          PRERELEASE_FLAG=""
+          if [ "${{ needs.verify.outputs.is_prerelease }}" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-artifacts/*.tgz release-artifacts/SHA256SUMS.txt --clobber --repo "${{ github.repository }}"
+            gh release edit "$TAG" --notes-file release-artifacts/RELEASE_NOTES.md --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" release-artifacts/*.tgz release-artifacts/SHA256SUMS.txt \
+              --title "FeCode $TAG" \
+              --notes-file release-artifacts/RELEASE_NOTES.md \
+              $PRERELEASE_FLAG \
+              --repo "${{ github.repository }}"
+          fi
