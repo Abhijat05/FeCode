@@ -1,14 +1,46 @@
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import type { McpConfig } from "./types.js";
 
+function isOwnedRegularEntry(targetPath: string, expectedType: "file" | "dir"): boolean {
+  try {
+    const stat = fs.lstatSync(targetPath);
+    if (stat.isSymbolicLink()) return false;
+    if (expectedType === "file" && !stat.isFile()) return false;
+    if (expectedType === "dir" && !stat.isDirectory()) return false;
+    if (typeof process.getuid === "function" && stat.uid !== process.getuid()) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function findMcpConfigFile(startDir: string): string | undefined {
   let currentDir = path.resolve(startDir);
+  const homeDir = path.resolve(os.homedir());
+  const tmpRoot = path.resolve(os.tmpdir());
 
   while (true) {
-    const candidate = path.join(currentDir, ".fecode", "mcp.json");
-    if (fs.existsSync(candidate)) {
+    // Never auto-load shared temp-root configs (e.g. /tmp/.fecode/mcp.json)
+    if (currentDir === tmpRoot) {
+      break;
+    }
+
+    const fecodeDir = path.join(currentDir, ".fecode");
+    const candidate = path.join(fecodeDir, "mcp.json");
+    if (isOwnedRegularEntry(fecodeDir, "dir") && isOwnedRegularEntry(candidate, "file")) {
       return candidate;
+    }
+
+    // Stop upward traversal at git repository root or user home directory
+    if (
+      currentDir === homeDir ||
+      fs.existsSync(path.join(currentDir, ".git"))
+    ) {
+      break;
     }
 
     const parentDir = path.dirname(currentDir);

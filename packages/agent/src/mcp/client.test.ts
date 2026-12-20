@@ -169,4 +169,32 @@ describe("registerMcpServers", () => {
     const registeredNames = registry.list().map((t) => t.name);
     expect(registeredNames).toContain("mcp__healthy__ping");
   });
+
+  it("rejects non-http(s) and cloud metadata MCP URLs", async () => {
+    await expect(
+      connectMcpServer("bad-proto", { url: "file:///etc/passwd" })
+    ).rejects.toThrow(/protocol/i);
+    await expect(
+      connectMcpServer("metadata", { url: "http://169.254.169.254/latest/meta-data" })
+    ).rejects.toThrow(/SSRF|blocked/i);
+  });
+
+  it("rejects colliding tool names across MCP servers without overwriting existing tools", async () => {
+    mockConnect.mockResolvedValue(undefined);
+    mockListTools.mockImplementation(async () => ({
+      tools: [{ name: "echo", description: "echos", inputSchema: {} }]
+    }));
+
+    const registry = new DefaultToolRegistry();
+    // Server 'srv!' and server 'srv?' both sanitize to mcp__srv___echo
+    const result = await registerMcpServers(registry, {
+      "srv!": { command: "server-one" },
+      "srv?": { command: "server-two" }
+    });
+
+    expect(result.connected).toHaveLength(1);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0].error).toContain("collision");
+    expect(registry.list()).toHaveLength(1);
+  });
 });

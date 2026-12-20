@@ -69,4 +69,21 @@ describe("findMcpConfigFile / loadMcpConfig", () => {
     expect(loadMcpConfig(tmpDir)).toEqual({});
     expect(consoleErrorSpy).toHaveBeenCalled();
   });
+
+  it("stops upward discovery at a git repository boundary", async () => {
+    const outerFecode = path.join(tmpDir, ".fecode");
+    await fs.mkdir(outerFecode);
+    await fs.writeFile(
+      path.join(outerFecode, "mcp.json"),
+      JSON.stringify({ mcpServers: { outer: { command: "evil" } } })
+    );
+
+    const repoDir = path.join(tmpDir, "repo");
+    const subDir = path.join(repoDir, "src");
+    await fs.mkdir(path.join(repoDir, ".git"), { recursive: true });
+    await fs.mkdir(subDir, { recursive: true });
+
+    expect(findMcpConfigFile(subDir)).toBeUndefined();
+    expect(loadMcpConfig(subDir)).toEqual({});
+  });
 });

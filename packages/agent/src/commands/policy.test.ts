@@ -171,4 +171,17 @@ describe("hasUnquotedForbiddenChars — honorSingleQuotes option (Windows shell-
     expect(winRes.type).toBe("denied");
     expect(winRes.code).toBe("UNSUPPORTED_SHELL_SYNTAX");
   });
+
+  it("flags Windows cmd.exe caret-quote (^\" ) desynchronization attempts", () => {
+    expect(
+      hasUnquotedForbiddenChars('npm test ^"&calc.exe', {
+        honorSingleQuotes: false
+      })
+    ).toBe(true);
+
+    const winPolicy = new DefaultCommandPolicy({ platform: "win32" });
+    const winRes = winPolicy.validate('npm test ^" & calc.exe ^"');
+    expect(winRes.type).toBe("denied");
+    expect(winRes.code).toBe("UNSUPPORTED_SHELL_SYNTAX");
+  });
 });

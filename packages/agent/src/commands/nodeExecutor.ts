@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "child_process";
 import { killProcessTree } from "./processTree.js";
 import { DefaultCommandPolicy, hasUnquotedForbiddenChars } from "./policy.js";
+import { resolveTrustedExecutable, rewriteCommandExecutable } from "./executableResolver.js";
 import { sanitizeCommandOutput } from "./outputSanitizer.js";
 import { cleanStaleGitLock } from "../git/gitLockUtils.js";
 import { GitExecutionQueue } from "../git/gitQueue.js";
@@ -33,13 +34,70 @@ const KNOWN_SENSITIVE_KEYS = new Set([
 const SENSITIVE_KEY_PATTERN =
   /(?:_KEY|^KEY|_SECRET|^SECRET|_TOKEN|^TOKEN|_PASSWORD|^PASSWORD|_PASSWD|^PASSWD|AUTH|CREDENTIAL|PRIVATE)/i;
 
+const DANGEROUS_CHILD_ENV_PATTERN =
+  /^(?:LD_|DYLD_|NODE_OPTIONS$|NODE_EXTRA_CA_CERTS$|GIT_EXEC_PATH$|GIT_TEMPLATE_DIR$|GIT_CONFIG|GIT_SSH|GIT_ASKPASS$|GIT_EXTERNAL_DIFF$|BASH_ENV$|ENV$|ZDOTDIR$|PYTHONSTARTUP$|PYTHONPATH$|RUBYOPT$|PERL5OPT$)/i;
+
+const SAFE_CHILD_ENV_KEYS = new Set([
+  "PATH",
+  "PATHEXT",
+  "COMSPEC",
+  "SYSTEMROOT",
+  "SYSTEMDRIVE",
+  "WINDIR",
+  "HOME",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "PROGRAMDATA",
+  "PROGRAMFILES",
+  "PROGRAMFILES(X86)",
+  "COMMONPROGRAMFILES",
+  "COMMONPROGRAMFILES(X86)",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "TERM",
+  "COLORTERM",
+  "FORCE_COLOR",
+  "NO_COLOR",
+  "CI",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "LC_MESSAGES",
+  "LC_NUMERIC",
+  "LC_TIME",
+  "TZ",
+  "SHELL",
+  "USER",
+  "USERNAME",
+  "LOGNAME",
+  "OS",
+  "NUMBER_OF_PROCESSORS",
+  "PROCESSOR_ARCHITECTURE",
+  "NODE_ENV",
+  "VITEST",
+  "PNPM_HOME",
+  "BUN_INSTALL",
+  "YARN_CACHE_FOLDER",
+  "COREPACK_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_STATE_HOME",
+  "NPM_CONFIG_CACHE",
+  "NPM_CONFIG_PREFIX",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+]);
+
 export function isSensitiveEnvKey(key: string): boolean {
   const upper = key.toUpperCase();
   if (KNOWN_SENSITIVE_KEYS.has(upper)) return true;
   if (SENSITIVE_KEY_PATTERN.test(upper)) {
-    if (upper.includes("AUTHOR") && !upper.includes("AUTHORIZATION")) {
-      return false;
-    }
     return true;
   }
   return false;
@@ -51,15 +109,22 @@ export function prepareChildEnvironment(
   const env: Record<string, string> = {};
 
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !isSensitiveEnvKey(key)) {
+    if (value === undefined) continue;
+    if (isSensitiveEnvKey(key) || DANGEROUS_CHILD_ENV_PATTERN.test(key)) continue;
+    if (SAFE_CHILD_ENV_KEYS.has(key.toUpperCase())) {
       env[key] = value;
     }
   }
 
   for (const [key, value] of Object.entries(overrides)) {
-    if (!isSensitiveEnvKey(key)) {
+    if (!isSensitiveEnvKey(key) && !DANGEROUS_CHILD_ENV_PATTERN.test(key)) {
       env[key] = value;
     }
+  }
+
+  if (process.platform === "win32") {
+    // Prevent Windows CreateProcess/cmd.exe from searching cwd before PATH for bare executables
+    env.NoDefaultCurrentDirectoryInExePath = "1";
   }
 
   return env;
@@ -174,19 +239,20 @@ export class NodeCommandExecutor implements CommandExecutor {
       }
 
       try {
+        const resolvedExec = resolveTrustedExecutable(executable, options.cwd, childEnv);
         if (useShell) {
           // On Windows, batch executables (npm, npx, pnpm, yarn, bun) require the shell.
-          // In Node 22+, passing an args array to spawn with shell: true triggers [DEP0190].
-          // Node's official deprecation guidance is to pass the full command string with arguments
-          // directly as the command parameter and an empty args array.
-          child = spawn(command.trim(), [], {
+          // Resolve the absolute executable from PATH (excluding cwd) so cmd.exe cannot
+          // hijack bare names via workspace-planted files.
+          const safeCommand = rewriteCommandExecutable(command, resolvedExec);
+          child = spawn(safeCommand, [], {
             cwd: options.cwd,
             env: childEnv,
             shell: true,
             windowsHide: true
           });
         } else {
-          child = spawn(executable, args, {
+          child = spawn(resolvedExec, args, {
             cwd: options.cwd,
             env: childEnv,
             shell: false,

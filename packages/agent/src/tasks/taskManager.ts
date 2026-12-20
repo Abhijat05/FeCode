@@ -5,6 +5,7 @@ import * as os from "os";
 import { killProcessTree } from "../commands/processTree.js";
 import { prepareChildEnvironment } from "../commands/nodeExecutor.js";
 import { DefaultCommandPolicy, hasUnquotedForbiddenChars } from "../commands/policy.js";
+import { resolveTrustedExecutable, rewriteCommandExecutable } from "../commands/executableResolver.js";
 import { sanitizeCommandOutput } from "../commands/outputSanitizer.js";
 import type { CommandPolicy } from "../commands/types.js";
 
@@ -121,8 +122,10 @@ export class TaskManager {
 
     let child: ChildProcess;
     try {
+      const resolvedExec = resolveTrustedExecutable(executable, options.cwd, childEnv);
       if (useShell) {
-        child = spawn(command.trim(), [], {
+        const safeCommand = rewriteCommandExecutable(command, resolvedExec);
+        child = spawn(safeCommand, [], {
           cwd: options.cwd,
           env: childEnv,
           shell: true,
@@ -130,7 +133,7 @@ export class TaskManager {
           stdio: ["pipe", "pipe", "pipe"]
         });
       } else {
-        child = spawn(executable, args, {
+        child = spawn(resolvedExec, args, {
           cwd: options.cwd,
           env: childEnv,
           shell: false,

@@ -34,4 +34,12 @@ describe("DefaultToolRegistry", () => {
     const registry = new DefaultToolRegistry();
     expect(registry.get("nonexistent")).toBeUndefined();
   });
+
+  it("throws when registering a duplicate tool name with allowOverwrite: false", () => {
+    const registry = new DefaultToolRegistry();
+    registry.register(new DummyTool());
+    expect(() => registry.register(new DummyTool(), { allowOverwrite: false })).toThrow(
+      /already registered/i
+    );
+  });
 });

@@ -6,6 +6,7 @@ import type {
 } from "./types.js";
 import { parseGitStatusPorcelain } from "./parser.js";
 import { prepareChildEnvironment } from "../commands/nodeExecutor.js";
+import { resolveTrustedExecutable } from "../commands/executableResolver.js";
 import { killProcessTree } from "../commands/processTree.js";
 import { checkGitLockStatus, cleanStaleGitLock } from "./gitLockUtils.js";
 import { GitExecutionQueue } from "./gitQueue.js";
@@ -55,7 +56,12 @@ export class DefaultGitRepository implements GitRepository {
       const env = prepareChildEnvironment();
       let child: ReturnType<typeof spawn>;
       try {
-        child = spawn("git", safeArgs, {
+        const resolvedGit = resolveTrustedExecutable("git", cwd, env);
+        const finalArgs =
+          safeArgs.length > 0 && !safeArgs[0].startsWith("-")
+            ? ["-c", "core.fsmonitor=false", ...safeArgs]
+            : safeArgs;
+        child = spawn(resolvedGit, finalArgs, {
           cwd,
           env,
           shell: false

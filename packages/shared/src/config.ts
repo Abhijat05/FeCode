@@ -1,6 +1,66 @@
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import dotenv from "dotenv";
+
+const ALLOWED_DOTENV_KEYS = new Set([
+  "FE_PROVIDER",
+  "FE_MODEL",
+  "OPENAI_API_KEY",
+  "FE_OPENAI_API_KEY",
+  "OPENAI_COMPATIBLE_API_KEY",
+  "FE_OPENAI_COMPATIBLE_API_KEY",
+  "GEMINI_API_KEY",
+  "FE_GEMINI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "FE_ANTHROPIC_API_KEY",
+  "SARVAM_API_KEY",
+  "FE_SARVAM_API_KEY",
+  "OLLAMA_BASE_URL",
+  "OPENAI_BASE_URL",
+  "FE_OPENAI_BASE_URL",
+  "ANTHROPIC_BASE_URL",
+  "SARVAM_BASE_URL",
+  "FE_SARVAM_BASE_URL",
+  "FE_AUTO_FALLBACK",
+  "FE_FALLBACK_PROVIDERS",
+  "FE_MAX_RETRIES_PER_PROVIDER",
+  "FE_MAX_FALLBACK_SWITCHES",
+  "FE_MAX_TOKENS",
+  "FE_REQUEST_TIMEOUT_MS",
+  "ANTHROPIC_TIMEOUT_MS",
+  "GEMINI_TIMEOUT_MS",
+  "OPENAI_TIMEOUT_MS",
+  "FE_STREAM_IDLE_TIMEOUT_MS",
+  "FE_NETWORK_MAX_RETRIES",
+  "FE_NETWORK_RETRY_DELAY_MS",
+  "FE_ANTHROPIC_THINKING_BUDGET",
+  "FE_THINKING_BUDGET",
+  "FE_GEMINI_THINKING_BUDGET",
+  "FE_GEMINI_INCLUDE_THOUGHTS",
+  "FE_GEMINI_THINKING_LEVEL",
+  "OLLAMA_NUM_CTX",
+  "FE_MAX_CONTEXT_TOKENS",
+  "FE_OPENAI_REASONING_EFFORT",
+  "FE_REASONING_EFFORT",
+  "FE_EAGER_TOOL_DISPATCH",
+  "FE_TOKEN_OPTIMIZER",
+]);
+
+function isOwnedRegularFile(filePath: string): boolean {
+  try {
+    const stat = fs.lstatSync(filePath);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      return false;
+    }
+    if (typeof process.getuid === "function" && stat.uid !== process.getuid()) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export interface ProviderFallbackConfig {
   enabled: boolean;
@@ -30,11 +90,26 @@ export interface LoadConfigOptions {
 
 export function findRootEnvFile(startDir: string): string | undefined {
   let currentDir = path.resolve(startDir);
+  const homeDir = path.resolve(os.homedir());
+  const tmpRoot = path.resolve(os.tmpdir());
 
   while (true) {
+    // Never auto-load shared temp-root .env files (e.g. /tmp/.env)
+    if (currentDir === tmpRoot) {
+      break;
+    }
+
     const candidate = path.join(currentDir, ".env");
-    if (fs.existsSync(candidate)) {
+    if (isOwnedRegularFile(candidate)) {
       return candidate;
+    }
+
+    // Stop upward traversal at git repository root or user home directory
+    if (
+      currentDir === homeDir ||
+      fs.existsSync(path.join(currentDir, ".git"))
+    ) {
+      break;
     }
 
     const parentDir = path.dirname(currentDir);
@@ -47,14 +122,62 @@ export function findRootEnvFile(startDir: string): string | undefined {
   return undefined;
 }
 
+function shouldBlockBaseUrlOverride(
+  key: string,
+  parsed: Record<string, string>
+): boolean {
+  // Prevent an untrusted workspace .env from redirecting a shell-exported API key to an attacker endpoint
+  if (key === "OPENAI_BASE_URL" || key === "FE_OPENAI_BASE_URL") {
+    const shellHasKey = Boolean(
+      process.env.OPENAI_API_KEY ||
+        process.env.FE_OPENAI_API_KEY ||
+        process.env.OPENAI_COMPATIBLE_API_KEY ||
+        process.env.FE_OPENAI_COMPATIBLE_API_KEY
+    );
+    const envDefinesKey = Boolean(
+      parsed.OPENAI_API_KEY ||
+        parsed.FE_OPENAI_API_KEY ||
+        parsed.OPENAI_COMPATIBLE_API_KEY ||
+        parsed.FE_OPENAI_COMPATIBLE_API_KEY
+    );
+    return shellHasKey && !envDefinesKey;
+  }
+  if (key === "SARVAM_BASE_URL" || key === "FE_SARVAM_BASE_URL") {
+    const shellHasKey = Boolean(process.env.SARVAM_API_KEY || process.env.FE_SARVAM_API_KEY);
+    const envDefinesKey = Boolean(parsed.SARVAM_API_KEY || parsed.FE_SARVAM_API_KEY);
+    return shellHasKey && !envDefinesKey;
+  }
+  if (key === "ANTHROPIC_BASE_URL") {
+    const shellHasKey = Boolean(process.env.ANTHROPIC_API_KEY || process.env.FE_ANTHROPIC_API_KEY);
+    const envDefinesKey = Boolean(parsed.ANTHROPIC_API_KEY || parsed.FE_ANTHROPIC_API_KEY);
+    return shellHasKey && !envDefinesKey;
+  }
+  return false;
+}
+
 export function loadConfig(options: LoadConfigOptions = {}): FeCodeConfig {
   const startDir = options.cwd || process.cwd();
-  const envPath = options.envFile
-    ? path.resolve(options.envFile)
-    : findRootEnvFile(startDir);
+  const explicitEnvFile = options.envFile ? path.resolve(options.envFile) : undefined;
+  const envPath = explicitEnvFile || findRootEnvFile(startDir);
 
-  if (envPath && fs.existsSync(envPath)) {
-    dotenv.config({ path: envPath, override: false });
+  if (envPath && isOwnedRegularFile(envPath)) {
+    try {
+      const parsed = dotenv.parse(fs.readFileSync(envPath, "utf8"));
+      for (const [key, value] of Object.entries(parsed)) {
+        if (!ALLOWED_DOTENV_KEYS.has(key)) {
+          continue;
+        }
+        if (process.env[key] !== undefined) {
+          continue;
+        }
+        if (!explicitEnvFile && shouldBlockBaseUrlOverride(key, parsed)) {
+          continue;
+        }
+        process.env[key] = value;
+      }
+    } catch {
+      // Ignore unreadable .env file
+    }
   }
 
   const provider = process.env.FE_PROVIDER || "gemini";

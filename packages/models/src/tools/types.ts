@@ -33,7 +33,7 @@ export interface ToolCall {
 }
 
 export interface ToolRegistry {
-  register(tool: Tool): void;
+  register(tool: Tool, options?: { allowOverwrite?: boolean }): void;
   get(name: string): Tool | undefined;
   list(): Tool[];
 }

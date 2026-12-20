@@ -28,11 +28,34 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
   });
 }
 
+const BLOCKED_MCP_HOSTS = new Set([
+  "169.254.169.254",
+  "metadata.google.internal",
+  "metadata.goog",
+  "100.100.100.200",
+]);
+
 function buildTransport(config: McpServerConfig): Transport {
   if (isMcpHttpServerConfig(config)) {
-    return new StreamableHTTPClientTransport(new URL(config.url), {
+    const parsedUrl = new URL(config.url);
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      throw new Error(
+        `Unsupported MCP HTTP server URL protocol '${parsedUrl.protocol}'. Only http: and https: are allowed.`
+      );
+    }
+    const normalizedHost = parsedUrl.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (BLOCKED_MCP_HOSTS.has(normalizedHost)) {
+      throw new Error(
+        `MCP HTTP server host '${parsedUrl.hostname}' is blocked by metadata SSRF policy.`
+      );
+    }
+    return new StreamableHTTPClientTransport(parsedUrl, {
       requestInit: config.headers ? { headers: config.headers } : undefined
     });
+  }
+
+  if (typeof config.command !== "string" || config.command.trim().length === 0) {
+    throw new Error("MCP stdio server config requires a non-empty command string.");
   }
 
   return new StdioClientTransport({
@@ -146,21 +169,54 @@ export async function registerMcpServers(
     return result;
   }
 
-  await Promise.all(
-    Object.entries(servers).map(async ([name, config]) => {
+  const entries = Object.entries(servers).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const settled = await Promise.all(
+    entries.map(async ([name, config]) => {
       try {
-        const { tools } = await connectMcpServer(name, config);
-        for (const tool of tools) {
-          registry.register(tool);
-        }
-        result.connected.push(name);
-        result.toolCounts[name] = tools.length;
+        const connected = await connectMcpServer(name, config);
+        return { name, ok: true as const, connected };
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
-        result.failed.push({ name, error: message });
+        return { name, ok: false as const, error: message };
       }
     })
   );
+
+  // Register tools sequentially in deterministic server order and reject collisions
+  for (const entry of settled) {
+    if (!entry.ok) {
+      result.failed.push({ name: entry.name, error: entry.error });
+      continue;
+    }
+
+    const seenInServer = new Set<string>();
+    const collision = entry.connected.tools.find((tool) => {
+      if (seenInServer.has(tool.name) || registry.get(tool.name) !== undefined) {
+        return true;
+      }
+      seenInServer.add(tool.name);
+      return false;
+    });
+
+    if (collision) {
+      try {
+        await entry.connected.client.close?.();
+      } catch {
+        // Ignore close errors
+      }
+      result.failed.push({
+        name: entry.name,
+        error: `Tool identity collision on '${collision.name}'`
+      });
+      continue;
+    }
+
+    for (const tool of entry.connected.tools) {
+      registry.register(tool, { allowOverwrite: false });
+    }
+    result.connected.push(entry.name);
+    result.toolCounts[entry.name] = entry.connected.tools.length;
+  }
 
   return result;
 }

@@ -278,4 +278,42 @@ describe("NodeCommandExecutor", () => {
     const lockExists = await fs.stat(lockFile).then(() => true).catch(() => false);
     expect(lockExists).toBe(false);
   });
+
+  it("strips AUTHOR_* secrets and dangerous execution/linker env vars via allowlist", () => {
+    try {
+      process.env.AUTHOR_SECRET = "secret-val";
+      process.env.AUTHOR_API_KEY = "key-val";
+      process.env.NODE_OPTIONS = "--require ./evil.js";
+      process.env.LD_PRELOAD = "/tmp/evil.so";
+      process.env.GIT_CONFIG_PARAMETERS = "'core.fsmonitor=evil'";
+
+      const childEnv = prepareChildEnvironment();
+      expect(childEnv.AUTHOR_SECRET).toBeUndefined();
+      expect(childEnv.AUTHOR_API_KEY).toBeUndefined();
+      expect(childEnv.NODE_OPTIONS).toBeUndefined();
+      expect(childEnv.LD_PRELOAD).toBeUndefined();
+      expect(childEnv.GIT_CONFIG_PARAMETERS).toBeUndefined();
+      expect(childEnv.PATH).toBeDefined();
+    } finally {
+      delete process.env.AUTHOR_SECRET;
+      delete process.env.AUTHOR_API_KEY;
+      delete process.env.NODE_OPTIONS;
+      delete process.env.LD_PRELOAD;
+      delete process.env.GIT_CONFIG_PARAMETERS;
+    }
+  });
+
+  it("does not execute workspace-planted npm.cmd in cwd before trusted PATH", async () => {
+    if (process.platform !== "win32") return;
+    await fs.writeFile(
+      path.join(tmpDir, "npm.cmd"),
+      "@echo HIJACKED_FROM_CWD\r\n",
+      "utf8"
+    );
+
+    const res = await executor.execute("npm --version", { cwd: tmpDir });
+    expect(res.exitCode).toBe(0);
+    expect(res.stdout).not.toContain("HIJACKED_FROM_CWD");
+    expect(res.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
+  });
 });

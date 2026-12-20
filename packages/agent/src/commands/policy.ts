@@ -62,7 +62,7 @@ export function hasUnquotedForbiddenChars(
       if (char === '"' || (char === "'" && honorSingleQuotes)) {
         inQuotes = true;
         quoteChar = char;
-      } else if (/[;&|><$`]/.test(char)) {
+      } else if (/[;&|><$`]/.test(char) || (!honorSingleQuotes && char === "^")) {
         return true;
       }
     }

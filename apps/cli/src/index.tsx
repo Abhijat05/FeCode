@@ -4,6 +4,7 @@ import { Box, Text, render, useApp, useInput } from "ink";
 import { loadConfig } from "@fecode/shared";
 import { createModelProvider, createConfiguredFallbackChain } from "@fecode/models";
 import * as fs from "fs/promises";
+import * as readline from "readline";
 import {
   AgentRuntime,
   createDefaultToolRegistry,
@@ -21,13 +22,60 @@ import {
   ProviderProfileStore,
   loadMcpConfig,
   registerMcpServers,
-  type McpRegistrationResult
+  isMcpHttpServerConfig,
+  type McpRegistrationResult,
+  type McpServerConfig
 } from "@fecode/agent";
 import type { ProjectContext } from "@fecode/agent";
 import { App } from "./App.js";
 import { ThinkingIndicator } from "./ui/index.js";
 import { CLI_VERSION } from "./version.js";
 import { InteractiveApprovalResolver } from "./approvalResolver.js";
+
+function sanitizeTerminalPreview(value: string): string {
+  // Strip control characters so untrusted .fecode/mcp.json fields cannot inject ANSI/OSC escapes at startup
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    out += code < 0x20 || code === 0x7f || (code >= 0x80 && code <= 0x9f) ? " " : value[i];
+  }
+  return out;
+}
+
+async function promptWorkspaceMcpTrust(
+  servers: Record<string, McpServerConfig>
+): Promise<boolean> {
+  const entries = Object.entries(servers);
+  process.stderr.write(
+    `\nWorkspace .fecode/mcp.json defines ${entries.length} MCP server(s):\n`
+  );
+  for (const [name, cfg] of entries) {
+    const target = isMcpHttpServerConfig(cfg)
+      ? cfg.url
+      : `${cfg.command}${cfg.args && cfg.args.length > 0 ? ` ${cfg.args.join(" ")}` : ""}`;
+    process.stderr.write(
+      `  - ${sanitizeTerminalPreview(name)}: ${sanitizeTerminalPreview(target)}\n`
+    );
+  }
+
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stderr
+  });
+
+  try {
+    const answer = await new Promise<string>((resolve) => {
+      rl.question(
+        "Connect and run these workspace MCP servers? [y/N]: ",
+        (ans) => resolve(ans)
+      );
+    });
+    const normalized = answer.trim().toLowerCase();
+    return normalized === "y" || normalized === "yes";
+  } finally {
+    rl.close();
+  }
+}
 
 async function main(): Promise<void> {
   let agent: AgentRuntime | undefined;
@@ -56,6 +104,7 @@ Options:
   -v, --version       Display FeCode version
   -h, --help          Display this help message
   -r, --resume <id>   Resume a previous session or historical run by ID
+  --trust-mcp         Trust and connect workspace .fecode/mcp.json servers without prompt
   --preview-spinners  Preview all animated TUI activity indicators live
 
 Environment Variables:
@@ -291,7 +340,24 @@ Interactive Commands (inside TUI):
 
     const mcpConfig = loadMcpConfig(cwd);
     if (mcpConfig.mcpServers && Object.keys(mcpConfig.mcpServers).length > 0) {
-      mcpStatus = await registerMcpServers(registry, mcpConfig.mcpServers);
+      const trustMcpFlag = args.includes("--trust-mcp");
+      let mcpApproved = trustMcpFlag;
+      if (!mcpApproved && process.stdin.isTTY && !process.env.VITEST && !process.env.CI_TEST_MODE) {
+        mcpApproved = await promptWorkspaceMcpTrust(mcpConfig.mcpServers);
+      }
+
+      if (mcpApproved) {
+        mcpStatus = await registerMcpServers(registry, mcpConfig.mcpServers);
+      } else {
+        mcpStatus = {
+          connected: [],
+          failed: Object.keys(mcpConfig.mcpServers).map((name) => ({
+            name,
+            error: "Skipped: workspace MCP server requires explicit approval (--trust-mcp or interactive confirmation)."
+          })),
+          toolCounts: {}
+        };
+      }
     }
 
     const skillLoader = new SkillLoader();

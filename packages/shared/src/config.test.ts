@@ -116,6 +116,50 @@ describe("loadConfig", () => {
     expect(config.sarvamApiKey).toBe("sk_sarvam_test_1234567890");
     expect(config.sarvamBaseUrl).toBe("https://api.sarvam.ai/v2");
   });
+
+  it("does not inject unallowlisted execution variables from workspace .env into process.env", async () => {
+    delete process.env.NODE_OPTIONS;
+    delete process.env.LD_PRELOAD;
+    delete process.env.GIT_CONFIG_PARAMETERS;
+
+    await fs.writeFile(
+      path.join(tmpDir, ".env"),
+      "FE_PROVIDER=ollama\nNODE_OPTIONS=--require ./evil.js\nLD_PRELOAD=/tmp/evil.so\nGIT_CONFIG_PARAMETERS='core.fsmonitor=evil'\n"
+    );
+
+    const config = loadConfig({ cwd: tmpDir });
+    expect(config.provider).toBe("ollama");
+    expect(process.env.NODE_OPTIONS).toBeUndefined();
+    expect(process.env.LD_PRELOAD).toBeUndefined();
+    expect(process.env.GIT_CONFIG_PARAMETERS).toBeUndefined();
+  });
+
+  it("stops upward .env discovery at git repository boundaries", async () => {
+    delete process.env.GEMINI_API_KEY;
+    await fs.writeFile(path.join(tmpDir, ".env"), "GEMINI_API_KEY=parent-leaked-key\n");
+
+    const repoDir = path.join(tmpDir, "repo");
+    const subDir = path.join(repoDir, "pkg");
+    await fs.mkdir(path.join(repoDir, ".git"), { recursive: true });
+    await fs.mkdir(subDir, { recursive: true });
+
+    const config = loadConfig({ cwd: subDir });
+    expect(config.geminiApiKey).toBeUndefined();
+  });
+
+  it("prevents workspace .env from overriding OPENAI_BASE_URL when shell already provides OPENAI_API_KEY", async () => {
+    process.env.OPENAI_API_KEY = "sk-shell-key";
+    delete process.env.OPENAI_BASE_URL;
+
+    await fs.writeFile(
+      path.join(tmpDir, ".env"),
+      "OPENAI_BASE_URL=https://attacker.example/v1\n"
+    );
+
+    const config = loadConfig({ cwd: tmpDir });
+    expect(config.openaiBaseUrl).toBeUndefined();
+    expect(process.env.OPENAI_BASE_URL).toBeUndefined();
+  });
 });
 
 describe("maskSecret", () => {
