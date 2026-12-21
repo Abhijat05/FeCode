@@ -531,4 +531,69 @@ describe("DefaultExecutionRecoveryManager — Phase 5V", () => {
     expect(lineage.length).toBe(1);
     expect(lineage[0].recoveryId).toBe(history[0].recoveryId);
   });
+
+  it("rejects repair actions targeting paths outside cwd or secret files", async () => {
+    const plan = createTaskPlan({
+      planId: "plan-repair-confined",
+      runId: "run-repair-confined",
+      userRequestSummary: "Repair confinement test",
+      objective: "Repair",
+      steps: []
+    });
+
+    const assessment = {
+      eligible: true,
+      strategy: "repair" as const,
+      riskLevel: "critical" as const,
+      riskReasons: ["Recovery confinement test"],
+      workspaceDrift: false,
+      affectedSteps: [],
+      affectedFiles: ["../escape.txt", ".env"],
+      requiresExplicitApproval: true,
+      reason: "Test confinement",
+      recoveryDepth: 1,
+      maxRecoveryDepth: 5,
+      isLimitReached: false,
+      repairActions: [
+        {
+          target: "../escape.txt",
+          operation: "create_file" as const,
+          content: "pwned",
+          reason: "Traversal test"
+        },
+        {
+          target: ".env",
+          operation: "create_file" as const,
+          content: "SECRET=pwn",
+          reason: "Secret file test"
+        }
+      ]
+    };
+
+    const events: AgentEvent[] = [];
+    for await (const ev of recoveryManager.executeRecovery(plan, assessment, {
+      cwd: tmpDir,
+      approved: true
+    })) {
+      events.push(ev);
+    }
+
+    const stepCompletedEvents = events.filter(
+      (e) => e.type === "recovery_step_completed"
+    );
+    expect(stepCompletedEvents.length).toBe(2);
+    for (const ev of stepCompletedEvents) {
+      if (ev.type === "recovery_step_completed") {
+        expect(ev.success).toBe(false);
+      }
+    }
+
+    const history = recoveryManager.getRecoveryHistory(plan.planId);
+    expect(history.length).toBe(1);
+    expect(history[0].repairedFiles).toEqual([]);
+    expect(history[0].failedRecoveryActions?.length).toBe(2);
+
+    const envExists = await fs.stat(path.join(tmpDir, ".env")).then(() => true).catch(() => false);
+    expect(envExists).toBe(false);
+  });
 });

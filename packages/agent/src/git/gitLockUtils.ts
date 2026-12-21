@@ -1,11 +1,21 @@
 import * as fs from "fs/promises";
 import * as path from "path";
+import { isSubpath, resolveCanonicalPath } from "../tools/pathUtils.js";
 
 export interface GitLockStatus {
   hasLock: boolean;
   lockPath: string;
   isStale: boolean;
   ageMs: number;
+}
+
+function isConfinedGitDir(canonicalCwd: string, canonicalGitDir: string): boolean {
+  if (isSubpath(canonicalCwd, canonicalGitDir)) {
+    return true;
+  }
+  // Allow legitimate worktree/submodule gitdirs when they point inside a .git/worktrees or .git/modules directory
+  const normalized = canonicalGitDir.replace(/\\/g, "/");
+  return /\/\.git\/(worktrees|modules)\/[^/]+$/.test(normalized);
 }
 
 /**
@@ -16,19 +26,44 @@ export interface GitLockStatus {
 export async function resolveGitIndexLockPath(cwd: string): Promise<string | null> {
   const dotGit = path.join(cwd, ".git");
   try {
-    const stats = await fs.stat(dotGit);
-    if (stats.isDirectory()) {
-      return path.join(dotGit, "index.lock");
+    const canonicalCwd = resolveCanonicalPath(cwd);
+    const stats = await fs.lstat(dotGit);
+    if (stats.isSymbolicLink()) {
+      return null;
     }
-    if (stats.isFile()) {
+
+    let candidateGitDir: string | null = null;
+    if (stats.isDirectory()) {
+      candidateGitDir = dotGit;
+    } else if (stats.isFile()) {
       // It's a worktree; read gitdir reference
       const content = await fs.readFile(dotGit, "utf-8");
       const match = content.match(/^gitdir:\s*(.+)$/m);
       if (match) {
-        const gitDir = path.resolve(cwd, match[1].trim());
-        return path.join(gitDir, "index.lock");
+        candidateGitDir = path.resolve(cwd, match[1].trim());
       }
     }
+
+    if (!candidateGitDir) {
+      return null;
+    }
+
+    const gitDirLstat = await fs.lstat(candidateGitDir).catch(() => null);
+    if (!gitDirLstat || gitDirLstat.isSymbolicLink() || !gitDirLstat.isDirectory()) {
+      return null;
+    }
+
+    const canonicalGitDir = resolveCanonicalPath(candidateGitDir);
+    if (!isConfinedGitDir(canonicalCwd, canonicalGitDir)) {
+      return null;
+    }
+
+    const lockPath = path.join(canonicalGitDir, "index.lock");
+    const lockLstat = await fs.lstat(lockPath).catch(() => null);
+    if (lockLstat?.isSymbolicLink()) {
+      return null;
+    }
+    return lockPath;
   } catch {
     // Not a git repository or unreadable
   }
@@ -48,7 +83,10 @@ export async function checkGitLockStatus(
   if (!lockPath) return null;
 
   try {
-    const stat = await fs.stat(lockPath);
+    const stat = await fs.lstat(lockPath);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      return null;
+    }
     const ageMs = Date.now() - stat.mtimeMs;
     const isStale = ageMs >= staleThresholdMs;
     return {

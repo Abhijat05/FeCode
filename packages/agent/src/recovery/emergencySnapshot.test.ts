@@ -75,4 +75,22 @@ describe("EmergencySnapshot — Phase 5H", () => {
 
     await cleanupEmergencySnapshot(snapshotPath);
   });
+
+  it("rejects traversal checkpointIds and uses a private temp snapshot base dir", async () => {
+    await expect(
+      createEmergencySnapshot(["src/App.tsx"], tmpWorkDir, "../escape")
+    ).rejects.toThrow(/Invalid checkpointId/i);
+
+    const snapshotPath = await createEmergencySnapshot(
+      ["../../etc/passwd", "src/App.tsx"],
+      tmpWorkDir,
+      "checkpoint-test-safe"
+    );
+
+    const parentName = path.basename(path.dirname(snapshotPath));
+    expect(parentName.startsWith("fecode-test-recovery-snapshots-")).toBe(true);
+    expect(parentName).not.toBe("fecode-test-recovery-snapshots");
+
+    await cleanupEmergencySnapshot(snapshotPath);
+  });
 });

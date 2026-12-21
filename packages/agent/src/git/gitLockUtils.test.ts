@@ -111,4 +111,23 @@ describe("gitLockUtils", () => {
     const exists = await fs.stat(lockFile).then(() => true).catch(() => false);
     expect(exists).toBe(false);
   });
+
+  it("rejects crafted external gitdir paths outside repository metadata directories", async () => {
+    const outsideTarget = path.join(tmpDir, "outside-ssh");
+    await fs.mkdir(outsideTarget, { recursive: true });
+    await fs.writeFile(path.join(outsideTarget, "index.lock"), "do-not-delete", "utf-8");
+
+    const repoDir = path.join(tmpDir, "untrusted-repo");
+    await fs.mkdir(repoDir, { recursive: true });
+    await fs.writeFile(path.join(repoDir, ".git"), `gitdir: ${outsideTarget}\n`, "utf-8");
+
+    const resolved = await resolveGitIndexLockPath(repoDir);
+    expect(resolved).toBeNull();
+
+    const cleanResult = await cleanStaleGitLock(repoDir, true, 0);
+    expect(cleanResult.removed).toBe(false);
+
+    const untouched = await fs.readFile(path.join(outsideTarget, "index.lock"), "utf-8");
+    expect(untouched).toBe("do-not-delete");
+  });
 });

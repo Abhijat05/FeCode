@@ -1,5 +1,4 @@
 import * as fs from "fs/promises";
-import * as path from "path";
 import type {
   ExecutionRecoveryAssessment,
   ExecutionRecoveryManager,
@@ -18,6 +17,9 @@ import type {
 import { transitionPlanStatus } from "./taskPlan.js";
 import type { AgentEvent } from "../index.js";
 import type { TaskRiskLevel } from "../policy/types.js";
+import { resolveSafePath } from "../tools/pathUtils.js";
+import { isResolvedSecretPath } from "../editing/validator.js";
+import { writeAtomic } from "../editing/atomicWriter.js";
 
 const RISK_LEVEL_ORDER: Record<TaskRiskLevel, number> = {
   low: 1,
@@ -510,20 +512,37 @@ export class DefaultExecutionRecoveryManager implements ExecutionRecoveryManager
           timestamp: Date.now()
         };
 
-        const targetFullPath = path.isAbsolute(action.target)
-          ? action.target
-          : path.join(options.cwd, action.target);
-
         try {
-          this.options.executionPolicy.assess({
-            userMessage: `Repair ${action.target}`,
+          const pathRes = resolveSafePath(options.cwd, action.target);
+          if ("error" in pathRes) {
+            throw new Error(pathRes.error.message);
+          }
+          if (isResolvedSecretPath(pathRes)) {
+            throw new Error(
+              `Recovery repair of secret files is prohibited (${pathRes.displayPath}).`
+            );
+          }
+
+          const existingLstat = await fs.lstat(pathRes.targetPath).catch(() => null);
+          if (existingLstat && (existingLstat.isSymbolicLink() || existingLstat.nlink > 1)) {
+            throw new Error(
+              `Refusing recovery write onto symbolic link or hard-linked file (${pathRes.displayPath}).`
+            );
+          }
+
+          const repairRisk = this.options.executionPolicy.assess({
+            userMessage: `Repair ${pathRes.displayPath}`,
             cwd: options.cwd,
-            affectedFiles: [action.target],
+            affectedFiles: [pathRes.displayPath],
             operations: ["repair", "write_file"]
           });
+          if (repairRisk.level === "critical") {
+            throw new Error(
+              `Automated recovery repair blocked for critical risk target (${pathRes.displayPath}).`
+            );
+          }
 
-          await fs.mkdir(path.dirname(targetFullPath), { recursive: true });
-          await fs.writeFile(targetFullPath, action.content || "", "utf-8");
+          await writeAtomic(pathRes.targetPath, action.content || "", options.signal);
 
           completedRecoveryActions.push({ ...action });
           repairedFiles.push(action.target);

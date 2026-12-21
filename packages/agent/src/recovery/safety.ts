@@ -2,7 +2,8 @@ import * as path from "path";
 import type { Checkpoint } from "../checkpoints/types.js";
 import type { GitRepository, GitStatus } from "../git/types.js";
 import type { RecoveryConflict, RecoverySafetyCheck } from "./types.js";
-import { isSecretFile } from "../editing/validator.js";
+import { isResolvedSecretPath } from "../editing/validator.js";
+import { resolveSafePath } from "../tools/pathUtils.js";
 
 function normalizePath(p: string): string {
   return path.resolve(p).replace(/\\/g, "/");
@@ -86,8 +87,17 @@ export async function performRecoverySafetyCheck(
 
   if (isGit && currentStatus) {
     for (const curr of currentStatus.files) {
+      const pathRes = resolveSafePath(currentRoot, curr.path);
+      if ("error" in pathRes) {
+        conflicts.push({
+          path: curr.path,
+          reason: "Path escapes repository root or resolves through unsafe symbolic link"
+        });
+        continue;
+      }
+
       // Check for protected files
-      if (isSecretFile(curr.path)) {
+      if (isResolvedSecretPath(pathRes)) {
         conflicts.push({
           path: curr.path,
           reason: "Protected file cannot be restored automatically"
@@ -110,7 +120,8 @@ export async function performRecoverySafetyCheck(
 
     // Files that were in checkpoint but deleted after checkpoint
     for (const cpFile of checkpoint.files) {
-      if (isSecretFile(cpFile.path)) continue;
+      const cpPathRes = resolveSafePath(currentRoot, cpFile.path);
+      if ("error" in cpPathRes || isResolvedSecretPath(cpPathRes)) continue;
       const currentEntry = currentStatus.files.find((f) => f.path === cpFile.path);
       if (!currentEntry && !affectedFiles.includes(cpFile.path)) {
         preservedFiles.push(cpFile.path);
@@ -119,7 +130,15 @@ export async function performRecoverySafetyCheck(
   } else {
     // Non-git safe attribution
     for (const cpFile of checkpoint.files) {
-      if (isSecretFile(cpFile.path)) {
+      const cpPathRes = resolveSafePath(cwd, cpFile.path);
+      if ("error" in cpPathRes) {
+        conflicts.push({
+          path: cpFile.path,
+          reason: "Path escapes repository root or resolves through unsafe symbolic link"
+        });
+        continue;
+      }
+      if (isResolvedSecretPath(cpPathRes)) {
         conflicts.push({
           path: cpFile.path,
           reason: "Protected file cannot be restored automatically"
