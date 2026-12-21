@@ -214,19 +214,53 @@ export class DefaultProductRuntime implements ProductRuntime {
     this.notifySubscribers(cancelEvent);
   }
 
-  public async resolveApproval(decision: ApprovalDecision): Promise<void> {
+  public async resolveApproval(
+    decision: ApprovalDecision,
+    expectedApprovalId?: string
+  ): Promise<void> {
     if (!this.approvalResolver) {
       throw new Error("No ApprovalResolver configured in ProductRuntime.");
     }
-    if (!this.uiState.pendingApproval) {
+    const pending = this.uiState.pendingApproval;
+    if (!pending) {
       return;
     }
-    // Interactive approval resolvers consume resolve calls
-    if ("resolve" in this.approvalResolver && typeof this.approvalResolver.resolve === "function") {
-      // If interactive resolver handles external decisions
-      if ("submitDecision" in this.approvalResolver && typeof (this.approvalResolver as unknown as { submitDecision: (d: ApprovalDecision) => void }).submitDecision === "function") {
-        (this.approvalResolver as unknown as { submitDecision: (d: ApprovalDecision) => void }).submitDecision(decision);
-      }
+    if (
+      expectedApprovalId !== undefined &&
+      pending.approvalId !== expectedApprovalId
+    ) {
+      throw new Error(
+        `Approval ID mismatch: expected '${expectedApprovalId}', active is '${pending.approvalId}'.`
+      );
+    }
+    // Plan approvals are UI-level plan state transitions, never tool-call resolver decisions
+    if (pending.type === "plan") {
+      return;
+    }
+
+    const resolverWithPending = this.approvalResolver as unknown as {
+      pendingRequest?: { id?: string };
+      submitDecision?: (d: ApprovalDecision, expectedRequestId?: string) => boolean | void;
+    };
+
+    if (
+      pending.type === "tool_permission" &&
+      resolverWithPending.pendingRequest?.id &&
+      resolverWithPending.pendingRequest.id !== pending.approvalId
+    ) {
+      throw new Error(
+        `Approval resolver mismatch: pending request '${resolverWithPending.pendingRequest.id}' does not match UI approval '${pending.approvalId}'.`
+      );
+    }
+
+    if (
+      "submitDecision" in this.approvalResolver &&
+      typeof resolverWithPending.submitDecision === "function"
+    ) {
+      const boundId =
+        pending.type === "tool_permission" ? pending.approvalId : undefined;
+      resolverWithPending.submitDecision(decision, boundId);
+      this.uiState.pendingApproval = undefined;
     }
   }
 

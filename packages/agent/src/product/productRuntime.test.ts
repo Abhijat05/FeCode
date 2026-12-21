@@ -255,5 +255,56 @@ describe("Phase 5AC — DefaultProductRuntime Facade Unit Tests", () => {
     expect(otherRuns.length).toBe(1);
     expect(otherRuns[0].runId).toBe("run-other-1");
   });
+
+  it("rejects approvalId mismatch and does not forward plan approvals to tool approvalResolver", async () => {
+    const mockProvider: ModelProvider = {
+      id: "mock-model",
+      capabilities: DEFAULT_CAPS,
+      async *generate() {
+        yield { type: "text_delta", content: "ok" };
+        yield { type: "completed" };
+      }
+    };
+
+    let submittedToResolver = false;
+    const mockResolver = {
+      pendingRequest: { id: "req-real-1" },
+      async resolve() {
+        return { approved: false };
+      },
+      submitDecision() {
+        submittedToResolver = true;
+      }
+    };
+
+    const runtime = new AgentRuntime(mockProvider, {
+      registry: new DefaultToolRegistry(),
+      approvalResolver: mockResolver
+    });
+    const productRuntime = new DefaultProductRuntime({
+      agentRuntime: runtime,
+      approvalResolver: mockResolver,
+      initialCwd: tmpDir
+    });
+
+    // Inject a pending plan approval into UIState
+    (productRuntime as unknown as { uiState: import("./types.js").UIState }).uiState.pendingApproval = {
+      approvalId: "plan-app-1",
+      type: "plan",
+      runId: "run-1",
+      planId: "plan-1",
+      riskLevel: "normal",
+      reason: "Plan",
+      affectedTargets: [],
+      defaultDecision: "reject"
+    };
+
+    await expect(
+      productRuntime.resolveApproval({ approved: true }, "wrong-id")
+    ).rejects.toThrow(/mismatch/i);
+
+    await productRuntime.resolveApproval({ approved: true }, "plan-app-1");
+    expect(submittedToResolver).toBe(false);
+  });
 });
 

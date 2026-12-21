@@ -252,12 +252,19 @@ export function reduceUIState(state: UIState, event: AgentEvent): UIState {
       const planId = "planId" in event ? event.planId : undefined;
       const runId = "runId" in event ? event.runId : next.runId || "unknown";
 
-      const rawArgs = req.arguments as Record<string, unknown> | undefined;
+      const rawArgs =
+        req.arguments && typeof req.arguments === "object"
+          ? (req.arguments as Record<string, unknown>)
+          : undefined;
       const affectedTargets: string[] = Array.isArray(rawArgs?.targetFiles)
-        ? (rawArgs.targetFiles as string[])
+        ? (rawArgs.targetFiles as unknown[]).map(String)
         : rawArgs?.path
           ? [String(rawArgs.path)]
-          : [];
+          : rawArgs?.target
+            ? [String(rawArgs.target)]
+            : rawArgs?.file
+              ? [String(rawArgs.file)]
+              : [];
 
       const approval: UIApprovalModel = {
         approvalId: req.id,
@@ -266,6 +273,7 @@ export function reduceUIState(state: UIState, event: AgentEvent): UIState {
         planId: planId || next.activePlan?.planId,
         stepId: stepId || next.activeStepId,
         toolName: req.toolName,
+        arguments: req.arguments,
         riskLevel: "normal",
         reason: req.reason || `Approval required for tool ${req.toolName}`,
         affectedTargets,
@@ -286,10 +294,13 @@ export function reduceUIState(state: UIState, event: AgentEvent): UIState {
       break;
     }
 
-    case "checkpoint_approval_requested": {
+    case "checkpoint_approval_requested":
+    case "execution_handoff_waiting_approval": {
       if (!isTerminal) {
         next.status = "awaiting_step_approval";
       }
+      const stepOrder = "stepOrder" in event ? event.stepOrder : undefined;
+      const expiresAt = "expiresAt" in event ? event.expiresAt : undefined;
       next.pendingApproval = {
         approvalId: event.checkpointId,
         type: "step_checkpoint",
@@ -300,14 +311,14 @@ export function reduceUIState(state: UIState, event: AgentEvent): UIState {
         reason: event.reason,
         affectedTargets: [...event.affectedTargets],
         checkpointId: event.checkpointId,
-        expiresAt: event.expiresAt,
+        expiresAt,
         defaultDecision: "reject"
       };
       next.timeline.push({
         id: `tl-${now}-${Math.random().toString(36).substring(2, 6)}`,
         type: "approval",
         timestamp: event.timestamp || now,
-        title: `Checkpoint approval required for step ${event.stepId}`,
+        title: `Checkpoint approval required for step ${stepOrder ?? event.stepId}`,
         description: event.reason,
         status: "pending",
         metadata: { checkpointId: event.checkpointId, riskLevel: event.riskLevel }
@@ -458,7 +469,10 @@ export function reduceUIState(state: UIState, event: AgentEvent): UIState {
     }
 
     case "tool_started": {
-      if (!isTerminal && next.status === "awaiting_step_approval") {
+      if (
+        !isTerminal &&
+        (next.status === "awaiting_step_approval" || next.pendingApproval?.type === "plan")
+      ) {
         next.status = "executing";
         next.pendingApproval = undefined;
       }
@@ -481,7 +495,10 @@ export function reduceUIState(state: UIState, event: AgentEvent): UIState {
     case "tool_completed":
     case "tool_result": {
       next.activeTool = undefined;
-      if (!isTerminal && next.status === "awaiting_step_approval") {
+      if (
+        !isTerminal &&
+        (next.status === "awaiting_step_approval" || next.pendingApproval?.type === "plan")
+      ) {
         next.status = "executing";
         next.pendingApproval = undefined;
       }

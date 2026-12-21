@@ -54,6 +54,7 @@ export interface UIApprovalModel {
   planId?: string;
   stepId?: string;
   toolName?: string;
+  arguments?: unknown;
   riskLevel: TaskRiskLevel;
   reason: string;
   affectedTargets: string[];
@@ -254,7 +255,7 @@ export interface ProductRuntime {
   cancelCurrentRun(): Promise<void>;
 
   // Interactive Resolvers
-  resolveApproval(decision: ApprovalDecision): Promise<void>;
+  resolveApproval(decision: ApprovalDecision, expectedApprovalId?: string): Promise<void>;
 
   // Read-Only Snapshots & State Queries
   getUIState(): UIState;
