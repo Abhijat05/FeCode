@@ -4,6 +4,7 @@ export type EditErrorCode =
   | "PATH_OUT_OF_BOUNDS"
   | "PERMISSION_DENIED"
   | "SECRET_FILE"
+  | "HARDLINK_PROHIBITED"
   | "WRITE_FAILED"
   | "CANCELLED";
 

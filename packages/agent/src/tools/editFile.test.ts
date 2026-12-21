@@ -385,4 +385,38 @@ describe("EditFileTool", () => {
     expect(result.error?.code).toBe("READ_ONLY_FILESYSTEM");
     expect(result.error?.message).toMatch(/filesystem is mounted read-only/i);
   });
+
+  it("rejects editing secret files, trailing-dot aliases, and hard-linked files", async () => {
+    await fs.writeFile(path.join(tmpDir, ".env"), "KEY=val", "utf-8");
+    const resEnv = await tool.execute(
+      { path: ".env", oldText: "KEY=val", newText: "KEY=new" },
+      context
+    );
+    expect(resEnv.success).toBe(false);
+    expect(resEnv.error?.code).toBe("SECRET_FILE");
+
+    const resAlias = await tool.execute(
+      { path: ".npmrc.", oldText: "a", newText: "b" },
+      context
+    );
+    expect(resAlias.success).toBe(false);
+    expect(resAlias.error?.code).toBe("SECRET_FILE");
+
+    const orig = path.join(tmpDir, "orig-edit.txt");
+    const link = path.join(tmpDir, "link-edit.txt");
+    await fs.writeFile(orig, "hello world", "utf-8");
+    try {
+      await fs.link(orig, link);
+    } catch {
+      return;
+    }
+
+    const resLink = await tool.execute(
+      { path: "link-edit.txt", oldText: "hello", newText: "bye" },
+      context
+    );
+    expect(resLink.success).toBe(false);
+    expect(resLink.error?.code).toBe("HARDLINK_PROHIBITED");
+    expect(await fs.readFile(orig, "utf-8")).toBe("hello world");
+  });
 });

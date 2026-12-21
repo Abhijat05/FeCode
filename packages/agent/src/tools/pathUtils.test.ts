@@ -151,6 +151,36 @@ describe("resolveSafePath", () => {
         expect("error" in res2).toBe(true);
       }
     });
+
+    it("rejects dangling symlinks pointing outside the workspace", async () => {
+      const fsSync = await import("fs");
+      const danglingTarget = path.join(outsideDir, "nonexistent-secret.txt");
+      const danglingLink = path.join(workspaceDir, "dangling_out");
+      try {
+        fsSync.symlinkSync(
+          danglingTarget,
+          danglingLink,
+          process.platform === "win32" ? "junction" : "file"
+        );
+      } catch {
+        return;
+      }
+
+      const res = resolveSafePath(workspaceDir, "dangling_out");
+      expect("error" in res).toBe(true);
+      if ("error" in res) {
+        expect(res.error.code).toBe("PATH_OUT_OF_BOUNDS");
+      }
+    });
+
+    it("returns canonicalTarget for internal symlinks", () => {
+      if (!symlinkCreated) return;
+      const res = resolveSafePath(workspaceDir, "link_to_inside/safe.txt");
+      expect("error" in res).toBe(false);
+      if (!("error" in res)) {
+        expect(res.canonicalTarget).toContain(path.join("inside", "safe.txt"));
+      }
+    });
   });
 });
 

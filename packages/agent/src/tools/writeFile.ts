@@ -3,7 +3,7 @@ import * as fsSync from "fs";
 import type { Tool, ToolContext, ToolResult } from "@fecode/models";
 import { resolveSafePath } from "./pathUtils.js";
 import { writeAtomic } from "../editing/atomicWriter.js";
-import { isSecretFile } from "../editing/validator.js";
+import { isResolvedSecretPath } from "../editing/validator.js";
 import { createContentHash } from "../editing/hashUtils.js";
 import { isReadOnlyStat, getWritePermissionDiagnostic } from "../editing/permissionDiagnostics.js";
 
@@ -82,7 +82,7 @@ export class WriteFileTool
 
     const { targetPath, displayPath } = pathRes;
 
-    if (isSecretFile(displayPath)) {
+    if (isResolvedSecretPath(pathRes)) {
       return {
         success: false,
         error: {
@@ -133,6 +133,16 @@ export class WriteFileTool
             error: {
               message: diagnostic,
               code: "PERMISSION_DENIED"
+            }
+          };
+        }
+
+        if (typeof stats.nlink === "number" && stats.nlink > 1) {
+          return {
+            success: false,
+            error: {
+              message: `Writing to hard-linked files is prohibited (${displayPath}).`,
+              code: "HARDLINK_PROHIBITED"
             }
           };
         }

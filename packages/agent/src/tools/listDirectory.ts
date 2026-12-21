@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import type { Tool, ToolContext, ToolResult } from "@fecode/models";
-import { resolveSafePath } from "./pathUtils.js";
+import { isSubpath, resolveCanonicalPath, resolveSafePath } from "./pathUtils.js";
 import { isIgnoredDirectory } from "./ignoreUtils.js";
 
 export interface ListDirectoryInput {
@@ -67,7 +67,8 @@ export class ListDirectoryTool
       };
     }
 
-    const { targetPath, displayPath } = pathRes;
+    const { rootDir, targetPath, displayPath, canonicalRoot } = pathRes;
+    const effectiveCanonicalRoot = canonicalRoot ?? rootDir;
 
     try {
       const stats = await fs.stat(targetPath);
@@ -98,9 +99,13 @@ export class ListDirectoryTool
 
         let canonical: string;
         try {
-          canonical = await fs.realpath(dirPath);
+          canonical = resolveCanonicalPath(dirPath);
         } catch {
-          canonical = dirPath;
+          return;
+        }
+
+        if (!isSubpath(effectiveCanonicalRoot, canonical)) {
+          return;
         }
 
         if (visitedCanonical.has(canonical)) return;

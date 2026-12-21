@@ -4,7 +4,7 @@ import type { Tool, ToolContext, ToolResult } from "@fecode/models";
 import { resolveSafePath } from "./pathUtils.js";
 import { createUnifiedDiff } from "./diffUtils.js";
 import { writeAtomic } from "../editing/atomicWriter.js";
-import { isSecretFile } from "../editing/validator.js";
+import { isResolvedSecretPath } from "../editing/validator.js";
 import { createContentHash } from "../editing/hashUtils.js";
 import { isBinaryPath, isBinaryBuffer } from "./binaryUtils.js";
 import { isReadOnlyStat, getWritePermissionDiagnostic } from "../editing/permissionDiagnostics.js";
@@ -113,7 +113,7 @@ export class EditFileTool
 
     const { targetPath, displayPath } = pathRes;
 
-    if (isSecretFile(displayPath)) {
+    if (isResolvedSecretPath(pathRes)) {
       return {
         success: false,
         error: {
@@ -164,6 +164,16 @@ export class EditFileTool
           error: {
             message: diagnostic,
             code: "PERMISSION_DENIED"
+          }
+        };
+      }
+
+      if (typeof stats.nlink === "number" && stats.nlink > 1) {
+        return {
+          success: false,
+          error: {
+            message: `Editing hard-linked files is prohibited (${displayPath}).`,
+            code: "HARDLINK_PROHIBITED"
           }
         };
       }

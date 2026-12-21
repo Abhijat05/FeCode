@@ -171,5 +171,39 @@ describe("WriteFileTool", () => {
     expect(result.error?.code).toBe("READ_ONLY_FILESYSTEM");
     expect(result.error?.message).toMatch(/filesystem is mounted read-only/i);
   });
+
+  it("rejects writing to secret files and Windows trailing-dot/space secret aliases", async () => {
+    const res1 = await tool.execute({ path: ".env", content: "SECRET=1" }, context);
+    expect(res1.success).toBe(false);
+    expect(res1.error?.code).toBe("SECRET_FILE");
+
+    const res2 = await tool.execute({ path: ".env.", content: "SECRET=1" }, context);
+    expect(res2.success).toBe(false);
+    expect(res2.error?.code).toBe("SECRET_FILE");
+
+    const res3 = await tool.execute({ path: "secrets.json ", content: "{}" }, context);
+    expect(res3.success).toBe(false);
+    expect(res3.error?.code).toBe("SECRET_FILE");
+  });
+
+  it("rejects overwriting hard-linked files (nlink > 1)", async () => {
+    const orig = path.join(tmpDir, "orig.txt");
+    const link = path.join(tmpDir, "alias.txt");
+    await fs.writeFile(orig, "secret payload", "utf-8");
+
+    try {
+      await fs.link(orig, link);
+    } catch {
+      return;
+    }
+
+    const result = await tool.execute(
+      { path: "alias.txt", content: "tampered" },
+      context
+    );
+    expect(result.success).toBe(false);
+    expect(result.error?.code).toBe("HARDLINK_PROHIBITED");
+    expect(await fs.readFile(orig, "utf-8")).toBe("secret payload");
+  });
 });
 

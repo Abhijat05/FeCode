@@ -61,12 +61,12 @@ export async function writeAtomic(
     // To preserve the shared inode, back up the original and write directly in-place.
     let existingStat: Stats | null = null;
     try {
-      existingStat = await fs.stat(targetPath);
+      existingStat = await fs.lstat(targetPath);
     } catch {
       existingStat = null;
     }
 
-    if (existingStat && existingStat.nlink > 1) {
+    if (existingStat && !existingStat.isSymbolicLink() && existingStat.nlink > 1) {
       await copyFn(targetPath, backupPath);
       backupCreated = true;
 
@@ -102,13 +102,18 @@ export async function writeAtomic(
       const code = (renameErr as { code?: string })?.code;
       if (code === "EPERM" || code === "EEXIST" || code === "EBUSY" || code === "EXDEV") {
         // Target file might already exist. Check before overwriting.
-        let targetExists = false;
+        let targetLstat: Stats | null = null;
         try {
-          await fs.stat(targetPath);
-          targetExists = true;
+          targetLstat = await fs.lstat(targetPath);
         } catch {
-          targetExists = false;
+          targetLstat = null;
         }
+
+        if (targetLstat?.isSymbolicLink()) {
+          throw new Error("Refusing atomic copy fallback onto symbolic link target.");
+        }
+
+        const targetExists = targetLstat !== null;
 
         if (targetExists) {
           // Backup the existing file so that if copying fails (e.g. disk full ENOSPC),

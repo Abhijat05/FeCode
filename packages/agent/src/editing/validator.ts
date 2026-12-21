@@ -16,9 +16,7 @@ function countOccurrences(str: string, searchStr: string): number {
   return count;
 }
 
-export function isSecretFile(filePath: string): boolean {
-  const basename = path.basename(filePath).toLowerCase();
-
+function isSecretBasename(basename: string): boolean {
   // Template and example env files are non-sensitive and permitted
   if (
     basename === ".env.example" ||
@@ -48,6 +46,56 @@ export function isSecretFile(filePath: string): boolean {
     return true;
   }
   return false;
+}
+
+export function isSecretFile(filePath: string): boolean {
+  const rawBasename = path.basename(filePath).toLowerCase();
+  // Strip Windows trailing dots/spaces which normalize to the underlying file at open time
+  const normalizedBasename = rawBasename.replace(/[. ]+$/, "");
+  if (isSecretBasename(rawBasename)) {
+    return true;
+  }
+  if (normalizedBasename && normalizedBasename !== rawBasename) {
+    return isSecretBasename(normalizedBasename);
+  }
+  return false;
+}
+
+export function isResolvedSecretPath(pathInfo: {
+  displayPath: string;
+  targetPath: string;
+  canonicalTarget?: string;
+}): boolean {
+  return (
+    isSecretFile(pathInfo.displayPath) ||
+    isSecretFile(pathInfo.targetPath) ||
+    (pathInfo.canonicalTarget ? isSecretFile(pathInfo.canonicalTarget) : false)
+  );
+}
+
+export function getSecretReadApprovalReason(
+  toolName: string,
+  args: unknown,
+  cwd: string
+): string | null {
+  if (toolName !== "read_file" && toolName !== "search_files") {
+    return null;
+  }
+  const rawPath =
+    args && typeof args === "object" && !Array.isArray(args)
+      ? (args as { path?: unknown }).path
+      : undefined;
+  if (typeof rawPath !== "string" || !rawPath.trim()) {
+    return null;
+  }
+  const pathRes = resolveSafePath(cwd, rawPath);
+  if ("error" in pathRes) {
+    return null;
+  }
+  if (isResolvedSecretPath(pathRes)) {
+    return `Accessing protected secret file '${pathRes.displayPath}' via ${toolName} requires explicit user approval.`;
+  }
+  return null;
 }
 
 export class SafeEditValidator {
@@ -95,7 +143,7 @@ export class SafeEditValidator {
 
     const { targetPath, displayPath } = pathRes;
 
-    if (isSecretFile(displayPath)) {
+    if (isResolvedSecretPath(pathRes)) {
       return {
         path: filePath,
         targetPath,
@@ -114,6 +162,22 @@ export class SafeEditValidator {
 
     try {
       const stats = await fs.stat(targetPath);
+      if (stats.nlink > 1) {
+        return {
+          path: filePath,
+          targetPath,
+          displayPath,
+          originalContent: "",
+          proposedContent: "",
+          diff: "",
+          contentHash: "",
+          valid: false,
+          error: {
+            message: `Editing hard-linked files is prohibited (${displayPath}).`,
+            code: "HARDLINK_PROHIBITED"
+          }
+        };
+      }
       if (stats.isDirectory()) {
         return {
           path: filePath,
@@ -261,7 +325,7 @@ export class SafeEditValidator {
 
     const { targetPath, displayPath } = pathRes;
 
-    if (isSecretFile(displayPath)) {
+    if (isResolvedSecretPath(pathRes)) {
       return {
         path: filePath,
         targetPath,
@@ -283,6 +347,22 @@ export class SafeEditValidator {
 
     try {
       const stats = await fs.stat(targetPath);
+      if (stats.nlink > 1) {
+        return {
+          path: filePath,
+          targetPath,
+          displayPath,
+          originalContent: "",
+          proposedContent: "",
+          diff: "",
+          contentHash: "",
+          valid: false,
+          error: {
+            message: `Writing to hard-linked files is prohibited (${displayPath}).`,
+            code: "HARDLINK_PROHIBITED"
+          }
+        };
+      }
       if (stats.isDirectory()) {
         return {
           path: filePath,
