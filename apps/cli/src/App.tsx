@@ -695,6 +695,13 @@ export const App: React.FC<AppProps> = ({
           return request;
         });
       };
+      approvalResolver.onCancel = (cancelledRequestId?: string) => {
+        setPendingApproval((prev) =>
+          prev && (!cancelledRequestId || prev.id === cancelledRequestId)
+            ? null
+            : prev
+        );
+      };
     }
   }, [approvalResolver]);
 
@@ -1258,10 +1265,11 @@ export const App: React.FC<AppProps> = ({
 
   const handleApprovalSubmit = (value: string) => {
     const trimmed = value.trim();
+    const requestId = pendingApproval?.id;
     setApprovalInput("");
     setPendingApproval(null);
     if (approvalResolver) {
-      approvalResolver.submitDecision(trimmed);
+      approvalResolver.submitDecision(trimmed, requestId);
     }
   };
 
@@ -3422,13 +3430,19 @@ export const App: React.FC<AppProps> = ({
           event.type === "checkpoint_approval_requested" ||
           event.type === "execution_handoff_waiting_approval"
         ) {
-          setPendingApproval({
-            id: "checkpointId" in event ? event.checkpointId : "req-cp",
-            toolName: "checkpoint",
-            category: "write",
-            arguments: {},
-            reason: event.reason
-          });
+          if (!approvalResolver?.pendingRequest) {
+            const affectedTargets =
+              "affectedTargets" in event && Array.isArray(event.affectedTargets)
+                ? event.affectedTargets
+                : [];
+            setPendingApproval({
+              id: "checkpointId" in event ? event.checkpointId : "req-cp",
+              toolName: "checkpoint",
+              category: "write",
+              arguments: affectedTargets.length > 0 ? { targetFiles: affectedTargets } : {},
+              reason: event.reason
+            });
+          }
           notifyApprovalRequired("checkpoint");
         } else if (event.type === "tool_call") {
           sawToolSinceLastText = true;
@@ -4025,9 +4039,20 @@ export const App: React.FC<AppProps> = ({
           <Box flexDirection="column">
             {pendingApproval && (
               <ApprovalPrompt
+                key={pendingApproval.id}
+                requestId={pendingApproval.id}
                 toolName={pendingApproval.toolName}
                 reason={pendingApproval.reason}
                 arguments={pendingApproval.arguments}
+                affectedTargets={(() => {
+                  const args =
+                    pendingApproval.arguments && typeof pendingApproval.arguments === "object"
+                      ? (pendingApproval.arguments as Record<string, unknown>)
+                      : undefined;
+                  return Array.isArray(args?.targetFiles)
+                    ? (args.targetFiles as unknown[]).map(String)
+                    : undefined;
+                })()}
                 changeReview={
                   pendingApproval.changeReview as
                     | import("./ui/ApprovalPrompt.js").ApprovalPromptProps["changeReview"]

@@ -102,6 +102,27 @@ describe("InteractiveApprovalResolver", () => {
     resolver.submitDecision("y");
     await promise;
   });
+
+  it("ignores submitDecision when expectedRequestId does not match active pendingRequest", async () => {
+    const reqA: ApprovalRequest = { ...sampleRequest, id: "req-a" };
+    const reqB: ApprovalRequest = { ...sampleRequest, id: "req-b" };
+    const cancelled: Array<string | undefined> = [];
+    resolver.onCancel = (id) => cancelled.push(id);
+
+    const pA = resolver.resolve(reqA);
+    const pB = resolver.resolve(reqB);
+
+    const decA = await pA;
+    expect(decA.approved).toBe(false);
+    expect(cancelled).toEqual(["req-a"]);
+
+    // Stale submission referencing req-a must not resolve req-b
+    expect(resolver.submitDecision("y", "req-a")).toBe(false);
+    expect(resolver.pendingRequest?.id).toBe("req-b");
+
+    expect(resolver.submitDecision("y", "req-b")).toBe(true);
+    expect(await pB).toEqual({ approved: true });
+  });
 });
 
 describe("formatApprovalArguments", () => {

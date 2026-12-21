@@ -79,6 +79,7 @@ export function formatApprovalArguments(
 
 export class InteractiveApprovalResolver implements ApprovalResolver {
   public onRequest?: (request: ApprovalRequest) => void;
+  public onCancel?: (cancelledRequestId: string | undefined, reason: string) => void;
   public pendingRequest?: ApprovalRequest;
   private pendingResolver?: (decision: ApprovalDecision) => void;
 
@@ -97,9 +98,19 @@ export class InteractiveApprovalResolver implements ApprovalResolver {
     });
   }
 
-  submitDecision(input: string | boolean | ApprovalDecision): void {
+  submitDecision(
+    input: string | boolean | ApprovalDecision,
+    expectedRequestId?: string
+  ): boolean {
     if (!this.pendingResolver) {
-      return;
+      return false;
+    }
+
+    if (
+      expectedRequestId !== undefined &&
+      this.pendingRequest?.id !== expectedRequestId
+    ) {
+      return false;
     }
 
     const resolve = this.pendingResolver;
@@ -112,12 +123,12 @@ export class InteractiveApprovalResolver implements ApprovalResolver {
           ? { approved: true }
           : { approved: false, reason: "Tool execution was denied by the user." }
       );
-      return;
+      return true;
     }
 
     if (typeof input === "object" && input !== null) {
       resolve(input);
-      return;
+      return true;
     }
 
     const normalized = typeof input === "string" ? input.trim().toLowerCase() : "";
@@ -129,6 +140,7 @@ export class InteractiveApprovalResolver implements ApprovalResolver {
         reason: "Tool execution was denied by the user."
       });
     }
+    return true;
   }
 
   cancelPending(reason: string = "Approval request was cancelled."): void {
@@ -136,9 +148,14 @@ export class InteractiveApprovalResolver implements ApprovalResolver {
       return;
     }
 
+    const cancelledId = this.pendingRequest?.id;
     const resolve = this.pendingResolver;
     this.pendingResolver = undefined;
     this.pendingRequest = undefined;
+
+    if (this.onCancel) {
+      this.onCancel(cancelledId, reason);
+    }
 
     resolve({
       approved: false,

@@ -13,6 +13,7 @@ export interface ChangeReviewItem {
 }
 
 export interface ApprovalPromptProps {
+  requestId?: string;
   approvalType?:
     | "plan"
     | "step_checkpoint"
@@ -49,6 +50,7 @@ export interface ApprovalPromptProps {
 }
 
 export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
+  requestId,
   approvalType = "tool_permission",
   title,
   stepTitle,
@@ -74,6 +76,13 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
 }) => {
   const [selectedIndex, setSelectedIndex] = useState<number>(defaultIndex ?? 1);
   const [diffOffset, setDiffOffset] = useState<number>(0);
+  const [commandExpanded, setCommandExpanded] = useState<boolean>(false);
+
+  React.useEffect(() => {
+    setSelectedIndex(defaultIndex ?? 1);
+    setDiffOffset(0);
+    setCommandExpanded(false);
+  }, [requestId, _checkpointId, toolName, command, target, rawArguments, toolArguments, defaultIndex]);
 
   const { stdout } = useStdout();
   const cols = stdout?.columns ?? 80;
@@ -144,6 +153,11 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
         return;
       }
 
+      if (input === "e" || input === "E") {
+        setCommandExpanded((prev) => !prev);
+        return;
+      }
+
       if (input === "y" || input === "Y") {
         setSelectedIndex(0);
         onSubmit("y");
@@ -189,6 +203,40 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
       : parsedArgs && typeof parsedArgs.target === "string"
         ? parsedArgs.target
         : undefined);
+
+  const extraArgEntries = React.useMemo(() => {
+    if (!parsedArgs) return [];
+    const omitKeys = new Set<string>();
+    if (effectiveCommand && typeof parsedArgs.command === "string") {
+      omitKeys.add("command");
+    }
+    if (effectiveTarget && (typeof parsedArgs.path === "string" || typeof parsedArgs.target === "string")) {
+      omitKeys.add("path");
+      omitKeys.add("target");
+    }
+    if ((diff || changeReview?.files?.length) && typeof parsedArgs.diff === "string") {
+      omitKeys.add("diff");
+    }
+    if (affectedTargets.length > 0 && Array.isArray(parsedArgs.targetFiles)) {
+      omitKeys.add("targetFiles");
+    }
+
+    return Object.entries(parsedArgs)
+      .filter(([key, val]) => !omitKeys.has(key) && val !== undefined)
+      .map(([key, val]) => {
+        const formatted =
+          typeof val === "string" ? val : JSON.stringify(val) ?? String(val);
+        return [key, formatted] as const;
+      });
+  }, [parsedArgs, effectiveCommand, effectiveTarget, diff, changeReview, affectedTargets]);
+
+  const isCommandTruncated = React.useMemo(() => {
+    if (!effectiveCommand) return false;
+    if (effectiveCommand.includes("\n")) {
+      return effectiveCommand.split(/\r?\n/).length > maxCommandMultiLines;
+    }
+    return effectiveCommand.length > maxCommandPreviewChars;
+  }, [effectiveCommand, maxCommandMultiLines, maxCommandPreviewChars]);
 
   const isFileEdit =
     toolName === "edit_file" ||
@@ -270,18 +318,27 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
             <Box marginLeft={2} flexDirection="column">
               {(() => {
                 const cmdLines = effectiveCommand.split(/\r?\n/);
-                const shown = cmdLines.slice(0, maxCommandMultiLines);
+                const shown = commandExpanded
+                  ? cmdLines
+                  : cmdLines.slice(0, maxCommandMultiLines);
                 const extra = cmdLines.length - shown.length;
                 return (
                   <>
                     {shown.map((line, idx) => (
                       <Text key={`cmd-line-${idx}`} bold color="yellow">
-                        {truncateText(line, Math.max(30, cols - 10))}
+                        {commandExpanded
+                          ? line
+                          : truncateText(line, Math.max(30, cols - 10))}
                       </Text>
                     ))}
                     {extra > 0 && (
-                      <Text color="gray" dimColor>
-                        {symbols.ellipsis} (+{extra} more line{extra === 1 ? "" : "s"})
+                      <Text color="cyan" dimColor>
+                        {symbols.ellipsis} (+{extra} more line{extra === 1 ? "" : "s"} · press [e] to expand full command)
+                      </Text>
+                    )}
+                    {commandExpanded && isCommandTruncated && (
+                      <Text color="cyan" dimColor>
+                        [e] collapse command
                       </Text>
                     )}
                   </>
@@ -290,11 +347,22 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
             </Box>
           </Box>
         ) : (
-          <Box marginTop={0}>
-            <Text color="gray">Command: </Text>
-            <Text bold color="yellow">
-              {truncateText(effectiveCommand, maxCommandPreviewChars)}
-            </Text>
+          <Box marginTop={0} flexDirection="column">
+            <Box>
+              <Text color="gray">Command: </Text>
+              <Text bold color="yellow">
+                {commandExpanded
+                  ? effectiveCommand
+                  : truncateText(effectiveCommand, maxCommandPreviewChars)}
+              </Text>
+            </Box>
+            {isCommandTruncated && (
+              <Text color="cyan" dimColor>
+                {commandExpanded
+                  ? "[e] collapse command"
+                  : "[e] expand full command"}
+              </Text>
+            )}
           </Box>
         )
       )}
@@ -305,6 +373,20 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
           <Text bold color="cyan">
             {truncateText(effectiveTarget, Math.max(30, cols - 14))}
           </Text>
+        </Box>
+      )}
+
+      {extraArgEntries.length > 0 && (
+        <Box flexDirection="column" marginTop={0}>
+          <Text color="gray">Arguments:</Text>
+          {extraArgEntries.map(([key, val]) => (
+            <Box key={`arg-${key}`} marginLeft={2}>
+              <Text color="cyan">{key}: </Text>
+              <Text color="white">
+                {truncateText(val, Math.max(60, (cols - 12) * 2))}
+              </Text>
+            </Box>
+          ))}
         </Box>
       )}
 
