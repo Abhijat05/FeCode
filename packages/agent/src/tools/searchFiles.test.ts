@@ -241,6 +241,22 @@ describe("SearchFilesTool", () => {
     const paths = result.output?.matches.map((m) => m.path) || [];
     expect(paths.some((p) => p.includes("polyglot.txt"))).toBe(false);
   });
+
+  it("blocks direct searches on secret files and skips secret files in directory scans", async () => {
+    await fs.writeFile(path.join(tmpDir, ".env"), "SECRET_TOKEN=supersecret123\n");
+    await fs.writeFile(path.join(tmpDir, ".npmrc"), "//registry/:_authToken=supersecret123\n");
+
+    const directResult = await tool.execute(
+      { query: "supersecret123", path: ".env" },
+      context
+    );
+    expect(directResult.success).toBe(false);
+    expect(directResult.error?.code).toBe("SECRET_FILE");
+
+    const recursiveResult = await tool.execute({ query: "supersecret123" }, context);
+    expect(recursiveResult.success).toBe(true);
+    expect(recursiveResult.output?.matches).toHaveLength(0);
+  });
 });
 
 

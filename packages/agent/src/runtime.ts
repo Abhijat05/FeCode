@@ -30,7 +30,7 @@ import type { AgentPolicyRegistry } from "./policies/types.js";
 import { DefaultAgentPolicyRegistry } from "./policies/registry.js";
 import type { TaskPlan as LegacyTaskPlan } from "./tasks/types.js";
 import { failTaskStep } from "./tasks/taskPlan.js";
-import { SafeEditValidator } from "./editing/validator.js";
+import { SafeEditValidator, getSecretReadApprovalReason } from "./editing/validator.js";
 import {
   calculateDiffStats,
   createChangeReview,
@@ -1999,10 +1999,24 @@ export class AgentRuntime implements Agent {
       if (checkpointError) {
         result = checkpointError;
       } else {
-        const decision = await this.permissionManager.check(
+        let decision = await this.permissionManager.check(
           tool,
           toolContext
         );
+
+        if (decision.type === "allowed") {
+          const secretReadReason = getSecretReadApprovalReason(
+            normalizedCall.name,
+            normalizedCall.arguments,
+            toolContext.cwd
+          );
+          if (secretReadReason) {
+            decision = {
+              type: "requires_approval",
+              reason: secretReadReason
+            };
+          }
+        }
 
       if (decision.type === "denied") {
         result = {

@@ -1,5 +1,6 @@
 import * as fs from "fs/promises";
 import * as path from "path";
+import { isSecretFile } from "../editing/validator.js";
 
 export const DEFAULT_IGNORED_DIRS = new Set([
   "node_modules",
@@ -31,7 +32,7 @@ export function isIgnoredDirectory(dirName: string): boolean {
 }
 
 export function isIgnoredFile(fileName: string): boolean {
-  return DEFAULT_IGNORED_FILES.has(fileName);
+  return DEFAULT_IGNORED_FILES.has(fileName) || isSecretFile(fileName);
 }
 
 export interface GitignoreMatcher {

@@ -16,6 +16,7 @@ import type {
 } from "./types.js";
 import type { CheckpointRecord } from "../checkpoints/types.js";
 import { detectPlanStaleness } from "./staleness.js";
+import { getSecretReadApprovalReason } from "../editing/validator.js";
 
 const RISK_LEVEL_ORDER: Record<TaskRiskLevel, number> = {
   low: 1,
@@ -599,10 +600,24 @@ export class DefaultExecutionHandoffManager implements ExecutionHandoffManager {
     };
 
     // 10. Permission Boundary
-    const permissionDecision = await this.options.permissionManager.check(
+    let permissionDecision = await this.options.permissionManager.check(
       tool,
       toolContext
     );
+
+    if (permissionDecision.type === "allowed") {
+      const secretReadReason = getSecretReadApprovalReason(
+        tool.name,
+        toolCall.arguments,
+        toolContext.cwd
+      );
+      if (secretReadReason) {
+        permissionDecision = {
+          type: "requires_approval",
+          reason: secretReadReason
+        };
+      }
+    }
 
     if (permissionDecision.type === "denied") {
       const err = permissionDecision.reason || "Permission denied";

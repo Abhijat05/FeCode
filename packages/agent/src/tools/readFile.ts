@@ -85,9 +85,9 @@ export class ReadFileTool
       };
     }
 
-    const { targetPath, displayPath } = pathRes;
+    const { targetPath, displayPath, canonicalTarget } = pathRes;
 
-    if (isBinaryPath(targetPath)) {
+    if (isBinaryPath(canonicalTarget ?? targetPath)) {
       return {
         success: false,
         error: {

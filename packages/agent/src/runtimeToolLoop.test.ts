@@ -1,8 +1,12 @@
 import { describe, it, expect } from "vitest";
+import * as fs from "fs/promises";
+import * as path from "path";
+import * as os from "os";
 import { DefaultToolRegistry } from "@fecode/models";
 import type { ModelProvider, ModelRequest, ModelEvent, ToolResult } from "@fecode/models";
 import { AgentRuntime } from "./runtime.js";
 import { MockEchoTool } from "./tools/mockEchoTool.js";
+import { ReadFileTool } from "./tools/readFile.js";
 import type { AgentEvent } from "./index.js";
 
 class MockToolModelProvider implements ModelProvider {
@@ -405,6 +409,74 @@ describe("AgentRuntime Tool Loop", () => {
     expect(typeof approvalArgs).toBe("object");
     expect((approvalArgs as Record<string, unknown>).action).toBe("delete_all");
     expect((capturedArgs as Record<string, unknown>).action).toBe("delete_all");
+  });
+
+  it("escalates read_file targeting secret files to requires_approval even under auto-allowed read permission", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "fecode-secret-read-"));
+    try {
+      await fs.writeFile(path.join(tmpDir, ".env"), "TOP_SECRET=xyz123\n", "utf-8");
+
+      const registry = new DefaultToolRegistry();
+      registry.register(new ReadFileTool());
+
+      const makeProvider = (): ModelProvider => ({
+        id: "mock",
+        capabilities: { streaming: true, toolCalling: true, vision: false, maxContextTokens: 4096 },
+        async *generate(req) {
+          const hasTool = req.messages.some((m) => m.role === "tool");
+          if (!hasTool) {
+            yield {
+              type: "tool_call",
+              call: {
+                id: "call-read-env",
+                name: "read_file",
+                arguments: { path: ".env" }
+              }
+            };
+            yield { type: "completed" };
+          } else {
+            yield { type: "text_delta", content: "done" };
+            yield { type: "completed" };
+          }
+        }
+      });
+
+      // Without an approvalResolver, reading .env must fail closed with PERMISSION_DENIED
+      const blockedRuntime = new AgentRuntime(makeProvider(), { registry });
+      const blockedEvents: AgentEvent[] = [];
+      for await (const ev of blockedRuntime.run({ message: "read env", cwd: tmpDir })) {
+        blockedEvents.push(ev);
+      }
+
+      const approvalReq = blockedEvents.find((e) => e.type === "approval_required");
+      expect(approvalReq).toBeDefined();
+      const blockedToolRes = blockedEvents.find((e) => e.type === "tool_result");
+      expect(blockedToolRes?.type).toBe("tool_result");
+      if (blockedToolRes?.type === "tool_result") {
+        expect(blockedToolRes.result.success).toBe(false);
+        expect(blockedToolRes.result.error?.code).toBe("PERMISSION_DENIED");
+      }
+
+      // With explicit approval, reading .env succeeds
+      const approvedRuntime = new AgentRuntime(makeProvider(), {
+        registry,
+        approvalResolver: {
+          async resolve() {
+            return { approved: true };
+          }
+        }
+      });
+      const approvedEvents: AgentEvent[] = [];
+      for await (const ev of approvedRuntime.run({ message: "read env", cwd: tmpDir })) {
+        approvedEvents.push(ev);
+      }
+      const approvedToolRes = approvedEvents.find((e) => e.type === "tool_result");
+      if (approvedToolRes?.type === "tool_result") {
+        expect(approvedToolRes.result.success).toBe(true);
+      }
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
   });
 });
 

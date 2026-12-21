@@ -3,7 +3,8 @@ import * as fsSync from "fs";
 import * as path from "path";
 import * as readline from "readline";
 import type { Tool, ToolContext, ToolResult } from "@fecode/models";
-import { resolveSafePath } from "./pathUtils.js";
+import { isSubpath, resolveCanonicalPath, resolveSafePath } from "./pathUtils.js";
+import { isResolvedSecretPath } from "../editing/validator.js";
 import {
   isIgnoredDirectory,
   isIgnoredFile,
@@ -101,7 +102,8 @@ export class SearchFilesTool
       };
     }
 
-    const { rootDir, targetPath, displayPath } = pathRes;
+    const { rootDir, targetPath, displayPath, canonicalRoot, canonicalTarget } = pathRes;
+    const effectiveCanonicalRoot = canonicalRoot ?? rootDir;
 
     try {
       const stats = await fs.stat(targetPath);
@@ -110,18 +112,36 @@ export class SearchFilesTool
       const gitignoreMatcher = await loadGitignore(rootDir);
 
       if (stats.isFile()) {
-        await this.searchFile(
-          targetPath,
-          displayPath,
-          queryLower,
-          allMatches,
-          context.signal,
-          maxCollect
-        );
+        if (isResolvedSecretPath(pathRes)) {
+          return {
+            success: false,
+            error: {
+              message: `Searching secret files is prohibited (${displayPath}).`,
+              code: "SECRET_FILE"
+            }
+          };
+        }
+
+        const targetBase = path.basename(canonicalTarget ?? targetPath);
+        if (
+          !isIgnoredFile(targetBase) &&
+          !gitignoreMatcher?.isIgnored(displayPath, false) &&
+          !isBinaryPath(targetBase)
+        ) {
+          await this.searchFile(
+            targetPath,
+            displayPath,
+            queryLower,
+            allMatches,
+            context.signal,
+            maxCollect
+          );
+        }
       } else if (stats.isDirectory()) {
         await this.searchDirectory(
           targetPath,
           rootDir,
+          effectiveCanonicalRoot,
           queryLower,
           allMatches,
           context.signal,
@@ -194,6 +214,7 @@ export class SearchFilesTool
   private async searchDirectory(
     startDirPath: string,
     rootDir: string,
+    canonicalRoot: string,
     queryLower: string,
     matches: SearchMatch[],
     signal: AbortSignal,
@@ -212,9 +233,13 @@ export class SearchFilesTool
 
       let canonicalPath: string;
       try {
-        canonicalPath = await fs.realpath(current.dirPath);
+        canonicalPath = resolveCanonicalPath(current.dirPath);
       } catch {
-        canonicalPath = current.dirPath;
+        continue;
+      }
+
+      if (!isSubpath(canonicalRoot, canonicalPath)) {
+        continue;
       }
 
       if (visitedCanonicalDirs.has(canonicalPath)) {
@@ -280,29 +305,36 @@ export class SearchFilesTool
   ): Promise<void> {
     if (signal.aborted || matches.length >= maxCollect) return;
 
+    let handle: fs.FileHandle | null = null;
+    let rl: readline.Interface | null = null;
+    let fileStream: fsSync.ReadStream | null = null;
     try {
-      const handle = await fs.open(filePath, "r");
-      try {
-        const stats = await handle.stat();
-        if (stats.size > this.maxFileSize) {
-          return;
-        }
-
-        const sampleBuf = Buffer.alloc(4096);
-        const { bytesRead } = await handle.read(sampleBuf, 0, 4096, 0);
-        if (bytesRead > 0 && isBinaryBuffer(sampleBuf.subarray(0, bytesRead))) {
-          return;
-        }
-      } finally {
-        await handle.close();
+      const openFlags =
+        process.platform === "win32"
+          ? fsSync.constants.O_RDONLY
+          : fsSync.constants.O_RDONLY | (fsSync.constants.O_NONBLOCK || 0);
+      handle = await fs.open(filePath, openFlags);
+      const stats = await handle.stat();
+      if (!stats.isFile() || stats.size > this.maxFileSize) {
+        return;
       }
 
-      const fileStream = fsSync.createReadStream(filePath, { encoding: "utf-8" });
+      const sampleBuf = Buffer.alloc(4096);
+      const { bytesRead } = await handle.read(sampleBuf, 0, 4096, 0);
+      if (bytesRead > 0 && isBinaryBuffer(sampleBuf.subarray(0, bytesRead))) {
+        return;
+      }
+
+      fileStream = handle.createReadStream({
+        start: 0,
+        encoding: "utf-8",
+        autoClose: false
+      });
       fileStream.on("error", () => {
         // Suppress unhandled stream error if file unlinked or modified mid-read
       });
 
-      const rl = readline.createInterface({
+      rl = readline.createInterface({
         input: fileStream,
         crlfDelay: Infinity
       });
@@ -342,6 +374,10 @@ export class SearchFilesTool
       }
     } catch {
       // Ignore unreadable individual files
+    } finally {
+      rl?.close();
+      fileStream?.destroy();
+      await handle?.close().catch(() => {});
     }
   }
 }
