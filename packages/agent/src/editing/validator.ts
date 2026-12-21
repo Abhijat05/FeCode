@@ -335,6 +335,7 @@ export class SafeEditValidator {
       proposedContent: content,
       diff,
       contentHash: createContentHash(content),
+      originalContentHash: fileExists ? createContentHash(originalContent) : "ENOENT",
       valid: true
     };
   }

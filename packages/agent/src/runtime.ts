@@ -1856,24 +1856,41 @@ export class AgentRuntime implements Agent {
       throw new Error("Request aborted");
     }
 
+    // Normalize string tool arguments once upfront so policy assessment, checkpoints,
+    // SafeEditValidator, approval prompts, and ToolExecutor all inspect the exact same object.
+    let normalizedCall: ToolCall = call;
+    let argumentParseError: string | undefined;
+    if (typeof call.arguments === "string") {
+      try {
+        const parsed = JSON.parse(call.arguments) as unknown;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          argumentParseError = "Tool arguments JSON must decode to an object.";
+        } else {
+          normalizedCall = { ...call, arguments: parsed };
+        }
+      } catch (err: unknown) {
+        argumentParseError = err instanceof Error ? err.message : "Invalid JSON tool arguments.";
+      }
+    }
+
     let targetFilePath: string | undefined;
-    if (call.name === "write_file" || call.name === "edit_file") {
-      const args = (call.arguments || {}) as { path?: string };
+    if (normalizedCall.name === "write_file" || normalizedCall.name === "edit_file") {
+      const args = (normalizedCall.arguments || {}) as { path?: string };
       targetFilePath = args.path;
     }
 
     this.diagnosticsManager.recordToolStart(
       runId,
-      call.name,
-      call.id,
+      normalizedCall.name,
+      normalizedCall.id,
       targetFilePath
     );
 
     const toolStartEv: AgentEvent = {
       type: "tool_started",
       runId,
-      toolName: call.name,
-      callId: call.id
+      toolName: normalizedCall.name,
+      callId: normalizedCall.id
     };
     this.diagnosticsManager.recordEvent(runId, toolStartEv);
     if (this.emitRunEvents) {
@@ -1885,7 +1902,7 @@ export class AgentRuntime implements Agent {
       signal: this.activeController?.signal || new AbortController().signal
     };
 
-    const tool = this.registry.get(call.name);
+    const tool = this.registry.get(normalizedCall.name);
     let result: ToolResult = {
       success: false,
       error: {
@@ -1894,7 +1911,7 @@ export class AgentRuntime implements Agent {
       }
     };
 
-    const callKey = `${call.name}::${JSON.stringify(call.arguments || {})}`;
+    const callKey = `${normalizedCall.name}::${JSON.stringify(normalizedCall.arguments || {})}`;
     if (this.lastToolCallKey === callKey) {
       this.consecutiveToolCallCount++;
     } else {
@@ -1902,11 +1919,19 @@ export class AgentRuntime implements Agent {
       this.consecutiveToolCallCount = 1;
     }
 
-    if (this.consecutiveToolCallCount > this.maxIdenticalToolCalls) {
+    if (argumentParseError) {
       result = {
         success: false,
         error: {
-          message: `Repeated identical tool call loop detected (${call.name} called ${this.consecutiveToolCallCount} times with identical arguments). Modify parameters, broaden search, or proceed with an alternative approach.`,
+          message: `Invalid arguments for ${normalizedCall.name}: ${argumentParseError}`,
+          code: "INVALID_ARGUMENT"
+        }
+      };
+    } else if (this.consecutiveToolCallCount > this.maxIdenticalToolCalls) {
+      result = {
+        success: false,
+        error: {
+          message: `Repeated identical tool call loop detected (${normalizedCall.name} called ${this.consecutiveToolCallCount} times with identical arguments). Modify parameters, broaden search, or proceed with an alternative approach.`,
           code: "REPEATED_CALL_LOOP"
         }
       };
@@ -1914,14 +1939,14 @@ export class AgentRuntime implements Agent {
       result = {
         success: false,
         error: {
-          message: `Tool not found: ${call.name}`,
+          message: `Tool not found: ${normalizedCall.name}`,
           code: "NOT_FOUND"
         }
       };
     } else {
       let affectedFilePath: string | undefined;
-      if (call.name === "write_file" || call.name === "edit_file") {
-        const args = (call.arguments || {}) as { path?: string };
+      if (normalizedCall.name === "write_file" || normalizedCall.name === "edit_file") {
+        const args = (normalizedCall.arguments || {}) as { path?: string };
         affectedFilePath = args.path;
       }
 
@@ -1929,7 +1954,7 @@ export class AgentRuntime implements Agent {
         userMessage: input.message,
         cwd: input.cwd,
         affectedFiles: affectedFilePath ? [affectedFilePath] : [],
-        operations: [call.name]
+        operations: [normalizedCall.name]
       });
 
       let checkpointError: ToolResult | null = null;
@@ -1990,9 +2015,10 @@ export class AgentRuntime implements Agent {
       } else if (decision.type === "requires_approval") {
         let skipApproval = false;
         let changeReview: unknown;
+        let pinnedCall: ToolCall = normalizedCall;
 
-        if (call.name === "edit_file") {
-          const args = (call.arguments || {}) as {
+        if (normalizedCall.name === "edit_file") {
+          const args = (normalizedCall.arguments || {}) as {
             path?: string;
             oldText?: string;
             newText?: string;
@@ -2050,6 +2076,13 @@ export class AgentRuntime implements Agent {
                   }
                 };
               } else {
+                // Bind approved pre-image hash so TOCTOU edits during prompt wait fail closed
+                if (!args.expectedHash && validated.contentHash) {
+                  pinnedCall = {
+                    ...normalizedCall,
+                    arguments: { ...args, expectedHash: validated.contentHash }
+                  };
+                }
                 const fileReview: ChangeReviewFile = {
                   path: validated.displayPath,
                   operation: "modified",
@@ -2061,10 +2094,11 @@ export class AgentRuntime implements Agent {
               }
             }
           }
-        } else if (call.name === "write_file") {
-          const args = (call.arguments || {}) as {
+        } else if (normalizedCall.name === "write_file") {
+          const args = (normalizedCall.arguments || {}) as {
             path?: string;
             content?: string;
+            expectedHash?: string;
           };
 
           const validated = await this.safeEditValidator.validateWrite(
@@ -2101,6 +2135,12 @@ export class AgentRuntime implements Agent {
               }
             };
           } else {
+            if (!args.expectedHash && validated.originalContentHash) {
+              pinnedCall = {
+                ...normalizedCall,
+                arguments: { ...args, expectedHash: validated.originalContentHash }
+              };
+            }
             const stats = calculateDiffStats(validated.diff);
             const isNew = validated.originalContent === "";
             const fileReview: ChangeReviewFile = {
@@ -2112,8 +2152,8 @@ export class AgentRuntime implements Agent {
             };
             changeReview = createChangeReview([fileReview]);
           }
-        } else if (call.name === "execute_command") {
-          const cmd = ((call.arguments || {}) as { command?: string }).command;
+        } else if (normalizedCall.name === "execute_command") {
+          const cmd = ((normalizedCall.arguments || {}) as { command?: string }).command;
           if (!cmd || typeof cmd !== "string" || !cmd.trim()) {
             skipApproval = true;
             result = {
@@ -2140,10 +2180,10 @@ export class AgentRuntime implements Agent {
 
         if (!skipApproval) {
           const approvalRequest: ApprovalRequest = {
-            id: `approval-${call.id}`,
+            id: `approval-${normalizedCall.id}`,
             toolName: tool.name,
             category: tool.permissionCategory || "write",
-            arguments: call.arguments,
+            arguments: normalizedCall.arguments,
             reason: decision.reason,
             changeReview
           };
@@ -2162,7 +2202,7 @@ export class AgentRuntime implements Agent {
           }
 
           if (approvalDecision.approved) {
-            result = await this.executor.execute(call, toolContext);
+            result = await this.executor.execute(pinnedCall, toolContext);
           } else {
             result = {
               success: false,
@@ -2176,7 +2216,7 @@ export class AgentRuntime implements Agent {
           }
         }
       } else {
-        result = await this.executor.execute(call, toolContext);
+        result = await this.executor.execute(normalizedCall, toolContext);
       }
     }
   }

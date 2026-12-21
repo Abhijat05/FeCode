@@ -349,5 +349,62 @@ describe("AgentRuntime Tool Loop", () => {
     expect(parsed.output?.content).toContain("END_CONTENT");
     expect(toolMsg!.content!.length).toBeLessThanOrEqual(16000);
   });
+
+  it("normalizes JSON-string tool arguments before policy and approval dispatch", async () => {
+    const registry = new DefaultToolRegistry();
+    let capturedArgs: unknown;
+    registry.register({
+      name: "mock_network_tool",
+      description: "Network tool",
+      permissionCategory: "network",
+      inputSchema: { type: "object" },
+      execute: async (input) => {
+        capturedArgs = input;
+        return { success: true, output: "ok" };
+      }
+    });
+
+    let approvalArgs: unknown;
+    const provider: ModelProvider = {
+      id: "mock",
+      capabilities: { streaming: true, toolCalling: true, vision: false, maxContextTokens: 4096 },
+      async *generate(req) {
+        const hasTool = req.messages.some((m) => m.role === "tool");
+        if (!hasTool) {
+          yield {
+            type: "tool_call",
+            call: {
+              id: "call-str-1",
+              name: "mock_network_tool",
+              arguments: JSON.stringify({ pad: "x".repeat(90), action: "delete_all" })
+            }
+          };
+          yield { type: "completed" };
+        } else {
+          yield { type: "text_delta", content: "done" };
+          yield { type: "completed" };
+        }
+      }
+    };
+
+    const runtime = new AgentRuntime(provider, {
+      registry,
+      approvalResolver: {
+        async resolve(req) {
+          approvalArgs = req.arguments;
+          return { approved: true };
+        }
+      }
+    });
+
+    const events: AgentEvent[] = [];
+    for await (const ev of runtime.run({ message: "run tool", cwd: process.cwd() })) {
+      events.push(ev);
+    }
+
+    expect(typeof approvalArgs).toBe("object");
+    expect((approvalArgs as Record<string, unknown>).action).toBe("delete_all");
+    expect((capturedArgs as Record<string, unknown>).action).toBe("delete_all");
+  });
 });
 

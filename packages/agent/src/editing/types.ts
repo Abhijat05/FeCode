@@ -23,6 +23,7 @@ export interface ValidatedEdit {
   proposedContent: string;
   diff: string;
   contentHash: string;
+  originalContentHash?: string;
   valid: boolean;
   error?: {
     message: string;

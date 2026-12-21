@@ -4,11 +4,13 @@ import type { Tool, ToolContext, ToolResult } from "@fecode/models";
 import { resolveSafePath } from "./pathUtils.js";
 import { writeAtomic } from "../editing/atomicWriter.js";
 import { isSecretFile } from "../editing/validator.js";
+import { createContentHash } from "../editing/hashUtils.js";
 import { isReadOnlyStat, getWritePermissionDiagnostic } from "../editing/permissionDiagnostics.js";
 
 export interface WriteFileInput {
   path: string;
   content: string;
+  expectedHash?: string;
 }
 
 export interface WriteFileOutput {
@@ -140,6 +142,32 @@ export class WriteFileTool
         const error = err as NodeJS.ErrnoException;
         if (error.code !== "ENOENT") {
           throw error;
+        }
+      }
+
+      if (input.expectedHash !== undefined) {
+        if (!fileExists) {
+          if (input.expectedHash !== "ENOENT") {
+            return {
+              success: false,
+              error: {
+                message: `File conflict: '${displayPath}' was expected to exist with approved state but does not exist.`,
+                code: "EDIT_CONFLICT"
+              }
+            };
+          }
+        } else {
+          const currentContent = await fs.readFile(targetPath, "utf-8");
+          const currentHash = createContentHash(currentContent);
+          if (currentHash !== input.expectedHash) {
+            return {
+              success: false,
+              error: {
+                message: `File conflict: '${displayPath}' changed on disk after approval (hash mismatch).`,
+                code: "EDIT_CONFLICT"
+              }
+            };
+          }
         }
       }
 
