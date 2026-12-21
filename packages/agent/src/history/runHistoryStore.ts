@@ -2,6 +2,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { getDefaultHistoryDir } from "./pathResolver.js";
 import { sanitizeDurableRunRecord } from "./sanitizer.js";
+import { ensurePrivateStorageDir } from "../tools/pathUtils.js";
 import type { RunSummary } from "../diagnostics/types.js";
 import type {
   DurableRunRecord,
@@ -42,11 +43,7 @@ export class DefaultRunHistoryStore implements RunHistoryStore {
       throw new Error(`Invalid runId: ${runId}`);
     }
 
-    try {
-      await fs.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
-    } catch {
-      // ignore directory creation error
-    }
+    await ensurePrivateStorageDir(this.storageDir, { createIfMissing: true });
 
     let durableRecord: DurableRunRecord;
     if ("schemaVersion" in recordOrSummary && recordOrSummary.schemaVersion === 1) {
@@ -264,6 +261,16 @@ export class DefaultRunHistoryStore implements RunHistoryStore {
     const targetFile = path.join(this.storageDir, `${runId}.json`);
 
     try {
+      const exists = await ensurePrivateStorageDir(this.storageDir, {
+        createIfMissing: false
+      });
+      if (!exists) {
+        return null;
+      }
+      const stat = await fs.lstat(targetFile);
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        return null;
+      }
       const raw = await fs.readFile(targetFile, "utf-8");
       const parsed = JSON.parse(raw) as DurableRunRecord;
       if (!parsed || typeof parsed !== "object" || parsed.schemaVersion !== 1) {
@@ -316,7 +323,7 @@ export class DefaultRunHistoryStore implements RunHistoryStore {
         ? { projectId: optionsOrProjectId }
         : optionsOrProjectId || {};
     try {
-      await fs.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
+      await ensurePrivateStorageDir(this.storageDir, { createIfMissing: true });
       const entries = await fs.readdir(this.storageDir, { withFileTypes: true });
       const jsonFiles = entries.filter(
         (e) => e.isFile() && e.name.endsWith(".json") && !e.name.endsWith(".tmp")
@@ -363,6 +370,16 @@ export class DefaultRunHistoryStore implements RunHistoryStore {
 
     const targetFile = path.join(this.storageDir, `${runId}.json`);
     try {
+      const exists = await ensurePrivateStorageDir(this.storageDir, {
+        createIfMissing: false
+      });
+      if (!exists) {
+        return false;
+      }
+      const stat = await fs.lstat(targetFile);
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        return false;
+      }
       await fs.unlink(targetFile);
       return true;
     } catch {
@@ -386,7 +403,7 @@ export class DefaultRunHistoryStore implements RunHistoryStore {
     maxSizeBytes: number = this.maxSizeBytes
   ): Promise<number> {
     try {
-      await fs.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
+      await ensurePrivateStorageDir(this.storageDir, { createIfMissing: true });
       const entries = await fs.readdir(this.storageDir, { withFileTypes: true });
       const jsonFiles = entries.filter(
         (e) => e.isFile() && e.name.endsWith(".json") && !e.name.endsWith(".tmp")

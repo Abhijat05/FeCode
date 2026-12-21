@@ -1,6 +1,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getDefaultCheckpointsDir } from "./pathResolver.js";
+import { ensurePrivateStorageDir } from "../tools/pathUtils.js";
 import type { Checkpoint, CheckpointStore } from "./types.js";
 
 function isValidCheckpointId(id: string): boolean {
@@ -26,11 +27,7 @@ export class DefaultCheckpointStore implements CheckpointStore {
       throw new Error(`Invalid checkpointId: ${checkpoint.id}`);
     }
 
-    try {
-      await fs.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
-    } catch {
-      // Ignore directory creation error
-    }
+    await ensurePrivateStorageDir(this.storageDir, { createIfMissing: true });
 
     const tempFile = path.join(
       this.storageDir,
@@ -78,6 +75,16 @@ export class DefaultCheckpointStore implements CheckpointStore {
     const targetFile = path.join(this.storageDir, `${id}.json`);
 
     try {
+      const exists = await ensurePrivateStorageDir(this.storageDir, {
+        createIfMissing: false
+      });
+      if (!exists) {
+        return null;
+      }
+      const stat = await fs.lstat(targetFile);
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        return null;
+      }
       const raw = await fs.readFile(targetFile, "utf-8");
       const parsed = JSON.parse(raw) as Checkpoint;
       return parsed;
@@ -88,7 +95,7 @@ export class DefaultCheckpointStore implements CheckpointStore {
 
   public async list(): Promise<Checkpoint[]> {
     try {
-      await fs.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
+      await ensurePrivateStorageDir(this.storageDir, { createIfMissing: true });
       const entries = await fs.readdir(this.storageDir, { withFileTypes: true });
       const jsonFiles = entries.filter(
         (e) => e.isFile() && e.name.endsWith(".json") && !e.name.endsWith(".tmp")
@@ -125,6 +132,16 @@ export class DefaultCheckpointStore implements CheckpointStore {
 
     const targetFile = path.join(this.storageDir, `${id}.json`);
     try {
+      const exists = await ensurePrivateStorageDir(this.storageDir, {
+        createIfMissing: false
+      });
+      if (!exists) {
+        return;
+      }
+      const stat = await fs.lstat(targetFile);
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        return;
+      }
       await fs.unlink(targetFile);
     } catch {
       // Ignore if not found

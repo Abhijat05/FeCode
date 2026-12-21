@@ -7,7 +7,10 @@ import { prepareChildEnvironment } from "../commands/nodeExecutor.js";
 import { DefaultCommandPolicy, hasUnquotedForbiddenChars } from "../commands/policy.js";
 import { resolveTrustedExecutable, rewriteCommandExecutable } from "../commands/executableResolver.js";
 import { sanitizeCommandOutput } from "../commands/outputSanitizer.js";
+import { createPrivateTempDir } from "../tools/pathUtils.js";
 import type { CommandPolicy } from "../commands/types.js";
+
+let cachedTestTasksDir: string | null = null;
 
 export type BackgroundTaskStatus = "running" | "exited" | "killed" | "failed";
 
@@ -54,7 +57,9 @@ export class TaskManager {
   constructor(options?: TaskManagerOptions) {
     const defaultLogDir =
       process.env.VITEST || process.env.NODE_ENV === "test"
-        ? path.join(os.tmpdir(), "fecode-test-tasks")
+        ? (!cachedTestTasksDir || !fs.existsSync(cachedTestTasksDir)
+            ? (cachedTestTasksDir = createPrivateTempDir("fecode-test-tasks-"))
+            : cachedTestTasksDir)
         : process.platform === "win32" && process.env.APPDATA
           ? path.join(process.env.APPDATA, "fecode", "tasks")
           : path.join(os.homedir(), ".fecode", "tasks");

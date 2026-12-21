@@ -19,11 +19,12 @@ describe("History path resolver", () => {
     expect(getDefaultHistoryDir()).toBe(path.resolve("/custom/history/path"));
   });
 
-  it("sandboxes history directory to a temporary path under test runner environment", () => {
+  it("sandboxes history directory to a private temporary path under test runner environment", () => {
     delete process.env.FECODE_HISTORY_DIR;
     process.env.VITEST = "true";
     const dir = getDefaultHistoryDir();
-    expect(dir).toBe(path.join(os.tmpdir(), "fecode-test-history"));
+    expect(dir.startsWith(path.join(os.tmpdir(), "fecode-test-history-"))).toBe(true);
+    expect(dir).not.toBe(path.join(os.tmpdir(), "fecode-test-history"));
     expect(dir).not.toBe(path.join(os.homedir(), ".fecode", "history"));
   });
 

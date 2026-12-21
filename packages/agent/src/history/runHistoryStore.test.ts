@@ -240,4 +240,46 @@ describe("DefaultRunHistoryStore — Phase 5N", () => {
     const list = await store.listRuns();
     expect(Array.isArray(list)).toBe(true);
   });
+
+  it("refuses symlinked storage directories", async () => {
+    const realTarget = path.join(tmpDir, "real-target");
+    const linkDir = path.join(tmpDir, "symlink-store");
+    await fs.mkdir(realTarget, { recursive: true });
+    try {
+      await fs.symlink(
+        realTarget,
+        linkDir,
+        process.platform === "win32" ? "junction" : "dir"
+      );
+    } catch {
+      return;
+    }
+
+    const unsafeStore = new DefaultRunHistoryStore({ storageDir: linkDir });
+    await expect(
+      unsafeStore.saveRun({
+        schemaVersion: 1,
+        runId: "run-symlink-test",
+        projectId: "proj",
+        cwd: tmpDir,
+        userRequestSummary: "test",
+        startedAt: Date.now(),
+        finalStatus: "completed",
+        executionState: "completed",
+        activeSkills: [],
+        initialRiskLevel: "normal",
+        riskReasons: [],
+        requiresCheckpoint: false,
+        requiresExplicitApproval: false,
+        verificationAttempts: 0,
+        maxVerificationAttempts: 1,
+        recoveryAttempts: 0,
+        maxRecoveryAttempts: 0,
+        tools: [],
+        commands: [],
+        files: { modified: [], created: [], deleted: [] },
+        lifecycleTransitions: []
+      })
+    ).rejects.toThrow(/Unsafe storage directory/i);
+  });
 });
