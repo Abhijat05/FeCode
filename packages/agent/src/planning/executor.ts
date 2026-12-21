@@ -387,10 +387,70 @@ export class DefaultPlanExecutor implements PlanExecutor {
 
           let cmdResult: CommandResult | undefined;
           if (this.options.commandExecutor) {
-            cmdResult = await this.options.commandExecutor.execute(vCmd, {
+            const toolContext = {
               cwd: context.cwd,
-              signal: context.signal
-            });
+              signal: context.signal || new AbortController().signal
+            };
+            const verifyTool = this.options.registry.get("execute_command") || {
+              name: "execute_command",
+              description: "Execute verification command",
+              inputSchema: { type: "object" },
+              permissionCategory: "execute" as const,
+              execute: async () => ({ success: false })
+            };
+            const permDecision = await this.options.permissionManager.check(
+              verifyTool,
+              toolContext
+            );
+
+            if (permDecision.type === "denied") {
+              cmdResult = {
+                command: vCmd,
+                exitCode: null,
+                stdout: "",
+                stderr: "",
+                timedOut: false,
+                truncated: false,
+                error: permDecision.reason || "Verification command permission denied."
+              };
+            } else if (permDecision.type === "requires_approval") {
+              const approvalDecision = this.options.approvalResolver
+                ? await this.options.approvalResolver.resolve({
+                    id: `verify-${step.stepId}-${attempt}-${Date.now()}`,
+                    toolName: "execute_command",
+                    category: "execute",
+                    arguments: { command: vCmd, cwd: context.cwd },
+                    reason:
+                      permDecision.reason ||
+                      `Approval required for verification command of step ${step.stepId}`
+                  })
+                : {
+                    approved: false,
+                    reason: "Verification command requires approval but no ApprovalResolver is configured."
+                  };
+
+              if (!approvalDecision.approved) {
+                cmdResult = {
+                  command: vCmd,
+                  exitCode: null,
+                  stdout: "",
+                  stderr: "",
+                  timedOut: false,
+                  truncated: false,
+                  error: approvalDecision.reason || "Verification command was denied."
+                };
+              } else {
+                cmdResult = await this.options.commandExecutor.execute(vCmd, {
+                  cwd: context.cwd,
+                  signal: context.signal
+                });
+              }
+            } else {
+              cmdResult = await this.options.commandExecutor.execute(vCmd, {
+                cwd: context.cwd,
+                signal: context.signal
+              });
+            }
           }
 
           const vDuration = Date.now() - vStartTime;

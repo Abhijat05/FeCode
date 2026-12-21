@@ -408,4 +408,70 @@ describe("Phase 5AA — DefaultExecutionHandoffManager Unit Tests", () => {
     expect(result.value.status).toBe("failed");
     expect(result.value.error).toContain("denied");
   });
+
+  it("includes intent.target when expectedFiles is [] and fails closed when approvalResolver is absent on critical steps", async () => {
+    await fs.writeFile(path.join(tmpDir, ".env"), "SECRET=1\n");
+    const store = new DefaultCheckpointStore(storeDir);
+    const cpManager = new DefaultCheckpointManager(store);
+    const riskPolicy = new DefaultTaskRiskPolicy();
+    const registry = new DefaultToolRegistry();
+    registry.register({
+      name: "read_file",
+      description: "Read file",
+      permissionCategory: "read",
+      inputSchema: { type: "object" },
+      execute: async () => ({ success: true, output: "secret" })
+    });
+    const toolExecutor = new DefaultToolExecutor(registry);
+    const permissionManager = new DefaultPermissionManager();
+
+    const handoffManager = new DefaultExecutionHandoffManager({
+      registry,
+      executor: toolExecutor,
+      permissionManager,
+      executionPolicy: riskPolicy,
+      checkpointManager: cpManager
+    });
+
+    const step: import("./types.js").PlanStep = {
+      stepId: "step-crit",
+      order: 1,
+      title: "Inspect env",
+      objective: "Inspect secret file",
+      type: "inspect",
+      dependencies: [],
+      riskLevel: "low",
+      verificationRequired: false,
+      status: "pending",
+      expectedFiles: [],
+      intent: {
+        type: "inspect_file",
+        target: ".env",
+        reason: "Inspect env",
+        requiresApproval: false,
+        estimatedRisk: "low"
+      }
+    };
+
+    const prep = await handoffManager.prepareHandoff({
+      runId: "run-crit-1",
+      planId: "plan-crit-1",
+      cwd: tmpDir,
+      step
+    });
+    expect(prep.effectiveRisk).toBe("critical");
+    expect(prep.requiresExplicitApproval).toBe(true);
+
+    const gen = handoffManager.executeHandoff({
+      runId: "run-crit-1",
+      planId: "plan-crit-1",
+      cwd: tmpDir,
+      step
+    });
+    let res = await gen.next();
+    while (!res.done) res = await gen.next();
+
+    expect(res.value.success).toBe(false);
+    expect(res.value.status).toBe("rejected");
+  });
 });

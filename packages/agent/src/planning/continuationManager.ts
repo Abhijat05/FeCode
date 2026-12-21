@@ -293,10 +293,13 @@ export class DefaultRecoveryContinuationManager
       timestamp: Date.now()
     };
 
-    // 1. User declined or cancelled continuation
+    // 1. User declined, omitted explicit approval, or cancelled continuation
     if (
       request.decision === "cancel" ||
       request.approved === false ||
+      (request.decision !== "replan" &&
+        (preparation.requiresExplicitApproval && request.approved !== true ||
+          request.decision !== "continue")) ||
       request.signal?.aborted
     ) {
       let finalPlanStatus: PlanStatus = plan.status;

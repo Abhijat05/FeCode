@@ -619,4 +619,80 @@ describe("Phase 5X — Recovery Continuation & Plan Completion", () => {
       expect(blockedEv.blockingReasons[0]).toContain("Unexpected changes");
     }
   });
+
+  it("cancels fail-closed when approved is omitted on continuation request", async () => {
+    const mockReconciler: FinalWorkspaceReconciler = {
+      async reconcile() {
+        return {
+          reconciliationId: "recon-5x-8",
+          runId: "run-5x-8",
+          planId: "plan-5x-8",
+          status: "consistent",
+          checkedAt: Date.now(),
+          expectedFiles: [],
+          modifiedFiles: [],
+          unexpectedFiles: [],
+          missingFiles: [],
+          changedFiles: [],
+          branchChanged: false,
+          workspaceChanged: false,
+          verificationPassed: true,
+          consistent: true
+        };
+      }
+    };
+
+    let executed = false;
+    const mockExecutor: PlanExecutor = {
+      async *executePlan() {
+        executed = true;
+        yield* [];
+      }
+    };
+
+    const continuationManager = new DefaultRecoveryContinuationManager({
+      executionPolicy: riskPolicy,
+      reconciler: mockReconciler,
+      planExecutor: mockExecutor
+    });
+
+    const plan = createTaskPlan({
+      planId: "plan-5x-8",
+      runId: "run-5x-8",
+      userRequestSummary: "Omitted approval test",
+      objective: "Omitted approval",
+      status: "blocked",
+      steps: [
+        {
+          stepId: "step-1",
+          order: 1,
+          title: "Step 1",
+          objective: "Step 1",
+          type: "modify",
+          dependencies: [],
+          riskLevel: "normal",
+          verificationRequired: false,
+          status: "pending"
+        }
+      ]
+    });
+
+    const prep = await continuationManager.prepareContinuation(plan, {
+      cwd: tmpDir,
+      recoveryOutcome: "recovered"
+    });
+
+    const events: AgentEvent[] = [];
+    for await (const ev of continuationManager.executeContinuation(plan, prep, {
+      runId: plan.runId,
+      planId: plan.planId,
+      decision: "continue",
+      cwd: tmpDir
+    })) {
+      events.push(ev);
+    }
+
+    expect(executed).toBe(false);
+    expect(events.some((e) => e.type === "recovery_continuation_cancelled")).toBe(true);
+  });
 });

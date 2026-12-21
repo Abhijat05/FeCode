@@ -434,6 +434,25 @@ export class DefaultCheckpointManager implements CheckpointManager {
       };
     }
 
+    // Check affected targets binding
+    if (context.affectedTargets && context.affectedTargets.length > 0) {
+      const approvedTargets = new Set(record.affectedTargets || []);
+      const unapprovedTarget = context.affectedTargets.find(
+        (target) => !approvedTargets.has(target)
+      );
+      if (unapprovedTarget) {
+        record.status = "invalidated";
+        record.invalidationReason = `Target '${unapprovedTarget}' is not covered by approved checkpoint targets.`;
+        return {
+          valid: false,
+          status: "invalidated",
+          checkpointId,
+          reason: record.invalidationReason,
+          invalidated: true
+        };
+      }
+    }
+
     // Check Git branch change
     if (context.gitRepository) {
       try {

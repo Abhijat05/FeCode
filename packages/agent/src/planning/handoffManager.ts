@@ -30,6 +30,21 @@ function getHigherRisk(a: TaskRiskLevel, b: TaskRiskLevel): TaskRiskLevel {
   return orderA >= orderB ? a : b;
 }
 
+function getEffectiveTargetFiles(step: PlanStep): string[] {
+  const targets = new Set<string>();
+  if (Array.isArray(step.expectedFiles)) {
+    for (const file of step.expectedFiles) {
+      if (typeof file === "string" && file.trim().length > 0) {
+        targets.add(file);
+      }
+    }
+  }
+  if (step.intent?.target && step.intent.target.trim().length > 0) {
+    targets.add(step.intent.target);
+  }
+  return Array.from(targets);
+}
+
 export class DefaultExecutionHandoffManager implements ExecutionHandoffManager {
   private readonly options: ExecutionHandoffManagerOptions;
 
@@ -41,11 +56,14 @@ export class DefaultExecutionHandoffManager implements ExecutionHandoffManager {
     context: ExecutionHandoffContext
   ): Promise<ExecutionHandoffPreparation> {
     const step = context.step;
-    const targetFiles =
-      step.expectedFiles || (step.intent?.target ? [step.intent.target] : []);
+    const targetFiles = getEffectiveTargetFiles(step);
     const opName =
       step.intent?.type ||
-      (step.type === "modify" ? "modify_file" : "inspect_file");
+      (step.type === "modify"
+        ? "modify_file"
+        : step.type === "test" || step.type === "verify"
+          ? "execute_command"
+          : "inspect_file");
 
     // Dynamic risk assessment: cannot downgrade plan step risk
     const assessedRisk = this.options.executionPolicy.assess({
@@ -173,8 +191,7 @@ export class DefaultExecutionHandoffManager implements ExecutionHandoffManager {
 
     // 3. Dynamic Risk Revalidation & Non-Downgrade Invariant
     const prep = await this.prepareHandoff(context);
-    const targetFiles =
-      step.expectedFiles || (step.intent?.target ? [step.intent.target] : []);
+    const targetFiles = getEffectiveTargetFiles(step);
 
     // 4. Emit Authoritative Handoff Started Event
     yield {
@@ -316,22 +333,26 @@ export class DefaultExecutionHandoffManager implements ExecutionHandoffManager {
     }
 
     // 6. Explicit User Approval Boundary
-    if (prep.requiresExplicitApproval && this.options.approvalResolver) {
-        const approvalRequest: ApprovalRequest = {
-          id: `approval-${step.stepId}-${Date.now()}`,
-          toolName: prep.toolCall?.name || step.type,
-          category: "write",
-          arguments: { stepId: step.stepId, targetFiles },
-          reason:
-            prep.riskReasons.join("; ") ||
-            `Approval required for step ${step.stepId} (${step.title})`
-        };
+    if (prep.requiresExplicitApproval) {
+      const approvalRequest: ApprovalRequest = {
+        id: `approval-${step.stepId}-${Date.now()}`,
+        toolName: prep.toolCall?.name || step.type,
+        category: "write",
+        arguments: { stepId: step.stepId, targetFiles },
+        reason:
+          prep.riskReasons.join("; ") ||
+          `Approval required for step ${step.stepId} (${step.title})`
+      };
 
-        const decision = await this.options.approvalResolver.resolve(
-          approvalRequest
-        );
+      const decision = this.options.approvalResolver
+        ? await this.options.approvalResolver.resolve(approvalRequest)
+        : {
+            approved: false,
+            reason:
+              "Explicit approval required for elevated/critical step but no ApprovalResolver configured."
+          };
 
-        if (decision.approved) {
+      if (decision.approved) {
           if (cpRecord && this.options.checkpointManager?.approve) {
             const approvedRecord = await this.options.checkpointManager.approve(
               cpRecord.checkpointId,
@@ -380,6 +401,7 @@ export class DefaultExecutionHandoffManager implements ExecutionHandoffManager {
                   planId: context.planId,
                   stepId: step.stepId,
                   riskLevel: prep.effectiveRisk,
+                  affectedTargets: targetFiles,
                   cwd: context.cwd,
                   gitRepository: this.options.gitRepository,
                   initialFingerprint: context.initialFingerprint

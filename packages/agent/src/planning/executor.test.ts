@@ -565,8 +565,10 @@ describe("DefaultPlanExecutor — Phase 5Q", () => {
   });
 
   describe("Verification & Failure Handling", () => {
-    it("runs verification command when required and marks completed on success", async () => {
-      const executor = createTestExecutor();
+    it("runs verification command when required and approved, and marks completed on success", async () => {
+      const executor = createTestExecutor({
+        approvalResolver: { resolve: async () => ({ approved: true }) }
+      });
 
       let plan = createTaskPlan({
         runId: "run-verify-ok",
@@ -621,6 +623,7 @@ describe("DefaultPlanExecutor — Phase 5Q", () => {
         registry,
         executor: new DefaultToolExecutor(registry),
         permissionManager,
+        approvalResolver: { resolve: async () => ({ approved: true }) },
         executionPolicy: riskPolicy,
         commandExecutor: failingCommandExecutor,
         diagnosticsManager
@@ -708,6 +711,49 @@ describe("DefaultPlanExecutor — Phase 5Q", () => {
       expect(events.some((e) => e.type === "plan_execution_cancelled")).toBe(true);
       const summary = diagnosticsManager.getRunSummary("run-cancel-1");
       expect(summary?.planStatus).toBe("cancelled");
+    });
+
+    it("denies verification command execution when approvalResolver is absent", async () => {
+      const executor = createTestExecutor(); // no approvalResolver
+
+      let plan = createTaskPlan({
+        runId: "run-verify-no-resolver",
+        userRequestSummary: "Verify without resolver",
+        objective: "Verify gating",
+        steps: [
+          {
+            stepId: "step-1",
+            order: 1,
+            title: "Inspect and verify",
+            objective: "Verify",
+            type: "inspect",
+            dependencies: [],
+            riskLevel: "low",
+            verificationRequired: true,
+            status: "pending",
+            intent: {
+              type: "inspect_file",
+              target: "Button.tsx",
+              reason: "Verify",
+              requiresApproval: false,
+              estimatedRisk: "low",
+              command: "npm test"
+            }
+          }
+        ]
+      });
+      plan = transitionPlanStatus(plan, "approved");
+
+      const events: AgentEvent[] = [];
+      for await (const ev of executor.executePlan(plan, {
+        runId: "run-verify-no-resolver",
+        cwd: tmpDir
+      })) {
+        events.push(ev);
+      }
+
+      expect(commandExecutor.executedCommands).toHaveLength(0);
+      expect(events.some((e) => e.type === "plan_step_failed")).toBe(true);
     });
   });
 });
