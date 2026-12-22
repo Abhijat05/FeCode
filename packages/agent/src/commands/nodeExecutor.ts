@@ -256,6 +256,7 @@ export class NodeCommandExecutor implements CommandExecutor {
             cwd: options.cwd,
             env: childEnv,
             shell: false,
+            detached: process.platform !== "win32",
             windowsHide: true
           });
         }

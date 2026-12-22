@@ -6,7 +6,7 @@ import { killProcessTree } from "../commands/processTree.js";
 import { prepareChildEnvironment } from "../commands/nodeExecutor.js";
 import { DefaultCommandPolicy, hasUnquotedForbiddenChars } from "../commands/policy.js";
 import { resolveTrustedExecutable, rewriteCommandExecutable } from "../commands/executableResolver.js";
-import { sanitizeCommandOutput } from "../commands/outputSanitizer.js";
+import { sanitizeCommandOutput, sliceUnicodeSafe } from "../commands/outputSanitizer.js";
 import { createPrivateTempDir } from "../tools/pathUtils.js";
 import type { CommandPolicy } from "../commands/types.js";
 
@@ -78,6 +78,10 @@ export class TaskManager {
     command: string,
     options: { cwd: string; signal?: AbortSignal }
   ): Promise<TaskRecord> {
+    if (options.signal?.aborted) {
+      throw new Error("Command execution aborted.");
+    }
+
     const decision = this.policy.validate(command);
     if (decision.type === "denied") {
       throw new Error(`${decision.code}: ${decision.reason}`);
@@ -102,19 +106,15 @@ export class TaskManager {
     }
 
     const taskId = `task-${++this.counter}`;
-    fs.mkdirSync(this.logDir, { recursive: true });
-    const logFile = path.join(this.logDir, `${taskId}.log`);
-    let logFd: number | undefined;
-    try {
-      logFd = fs.openSync(logFile, "a");
-    } catch {
-      // Fallback if openSync fails
-    }
-
-    const logStream =
-      logFd !== undefined
-        ? fs.createWriteStream(logFile, { fd: logFd, flags: "a" })
-        : fs.createWriteStream(logFile, { flags: "a" });
+    fs.mkdirSync(this.logDir, { recursive: true, mode: 0o700 });
+    const logSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const logFile = path.join(this.logDir, `${taskId}-${logSuffix}.log`);
+    const logFd = fs.openSync(
+      logFile,
+      fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL,
+      0o600
+    );
+    const logStream = fs.createWriteStream(logFile, { fd: logFd, flags: "a" });
 
     // CRITICAL: Prevent unhandled stream error events (e.g. if file is unlinked during test teardown)
     logStream.on("error", () => {
@@ -142,6 +142,7 @@ export class TaskManager {
           cwd: options.cwd,
           env: childEnv,
           shell: false,
+          detached: process.platform !== "win32",
           windowsHide: true,
           stdio: ["pipe", "pipe", "pipe"]
         });
@@ -275,8 +276,10 @@ export class TaskManager {
     if (!buffer || buffer.length === 0) {
       return "";
     }
-    const raw = buffer.slice(-lines).join("\n");
-    return sanitizeCommandOutput(raw).text;
+    const boundedLines = Math.max(1, Math.min(Math.floor(lines) || 100, 500));
+    const raw = buffer.slice(-boundedLines).join("\n");
+    const sanitized = sanitizeCommandOutput(raw).text;
+    return sliceUnicodeSafe(sanitized, 16 * 1024).text;
   }
 
   public async sendInput(taskId: string, input: string): Promise<SendInputResult> {

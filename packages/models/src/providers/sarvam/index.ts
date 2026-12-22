@@ -44,12 +44,20 @@ export class SarvamModelProvider implements ModelProvider {
   }
 
   constructor(options: SarvamProviderOptions = {}) {
+    const configuredBaseUrl =
+      options.baseUrl ??
+      process.env.SARVAM_BASE_URL ??
+      process.env.FE_SARVAM_BASE_URL;
     const rawBaseUrl =
-      sanitizeBaseUrl(
-        options.baseUrl ||
-          process.env.SARVAM_BASE_URL ||
-          process.env.FE_SARVAM_BASE_URL
-      ) || DEFAULT_SARVAM_BASE_URL;
+      configuredBaseUrl !== undefined && configuredBaseUrl.trim() !== ""
+        ? sanitizeBaseUrl(configuredBaseUrl)
+        : DEFAULT_SARVAM_BASE_URL;
+
+    if (!rawBaseUrl) {
+      throw new Error(
+        `Sarvam provider received an invalid base URL: "${configuredBaseUrl}". It must be an HTTP or HTTPS URL.`
+      );
+    }
 
     try {
       const parsedUrl = new URL(rawBaseUrl);
@@ -118,10 +126,7 @@ export class SarvamModelProvider implements ModelProvider {
                 typeof options.timeoutMs === "number" && options.timeoutMs > 0
                   ? options.timeoutMs
                   : 60000,
-              maxRetries:
-                typeof options.maxRetries === "number" && options.maxRetries >= 0
-                  ? options.maxRetries
-                  : 3
+              maxRetries: 0
             })
         : undefined);
 

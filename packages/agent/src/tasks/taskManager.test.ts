@@ -138,4 +138,24 @@ describe("TaskManager", () => {
     expect(taskManager.get(task1.id)?.status).toBe("killed");
     expect(taskManager.get(task2.id)?.status).toBe("killed");
   });
+
+  it("rejects already-aborted signal before spawning and bounds getTailOutput", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      taskManager.spawn('node -e "console.log(1)"', {
+        cwd: tempDir,
+        signal: controller.signal
+      })
+    ).rejects.toThrow(/aborted/i);
+
+    const record = await taskManager.spawn('node -e "console.log(\'a\'.repeat(20000));"', {
+      cwd: tempDir
+    });
+    await new Promise((r) => setTimeout(r, 500));
+
+    const tail = taskManager.getTailOutput(record.id, 10);
+    expect(Buffer.byteLength(tail, "utf-8")).toBeLessThanOrEqual(16 * 1024);
+  });
 });
