@@ -525,4 +525,33 @@ describe("EnhancedTextInput component", () => {
     expect(currentVal).not.toContain("[201~");
     unmount();
   });
+
+  it("ignores literal [201~ without ESC during paste mode and strips hostile escapes when unmasked", async () => {
+    let currentVal = "";
+    const Wrapper = () => {
+      const [val, setVal] = useState("");
+      return (
+        <EnhancedTextInput
+          value={val}
+          onChange={(v) => {
+            setVal(v);
+            currentVal = v;
+          }}
+        />
+      );
+    };
+
+    const { stdin, unmount } = render(<Wrapper />);
+    await delay(20);
+
+    stdin.write("\x1b[200~literal [201~ marker ");
+    await delay(25);
+    expect(currentVal).toBe("");
+
+    stdin.write("\x1b]52;c;evil\x07kept\x1b[201~");
+    await delay(50);
+
+    expect(currentVal).toBe("literal [201~ marker kept");
+    unmount();
+  });
 });

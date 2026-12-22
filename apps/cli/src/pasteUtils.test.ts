@@ -116,6 +116,17 @@ describe("pasteUtils", () => {
 
       expect(result).toBe("normal text");
     });
+
+    it("sanitizes hostile OSC/CSI/C1 escapes before storing pasted text in registry", () => {
+      const registry = new Map<string, string>();
+      const counterRef = { current: 0 };
+      const raw = "\x1b[200~line1\x1b]52;c;evil\x07\x9b2J\nline2\x7f\x1b[201~";
+
+      const result = processPastedInput(raw, "", registry, counterRef);
+
+      expect(result).toBe("[Pasted text #1 +1 line]");
+      expect(registry.get("[Pasted text #1 +1 line]")).toBe("line1\nline2");
+    });
   });
 
   describe("expandPastedTokens", () => {

@@ -2,6 +2,7 @@ import React from "react";
 import { Box, Text, useStdout } from "ink";
 import { symbols } from "./symbols.js";
 import { createRule } from "./AppShell.js";
+import { sanitizeUiText } from "./terminalSanitizer.js";
 
 export interface MessageBubbleProps {
   role: "user" | "agent";
@@ -319,14 +320,21 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         </Box>
         {/* Message content — indented, bright white bold */}
         <Box marginLeft={2}>
-          <Text color="whiteBright" bold wrap="wrap">{content}</Text>
+          <Text color="whiteBright" bold wrap="wrap">{sanitizeUiText(content)}</Text>
         </Box>
       </Box>
     );
   }
 
   // Agent role
-  const blocks = React.useMemo(() => (content ? parseBlocks(content) : []), [content]);
+  const safeContent = React.useMemo(
+    () => (content ? sanitizeUiText(content) : ""),
+    [content]
+  );
+  const blocks = React.useMemo(
+    () => (safeContent ? parseBlocks(safeContent) : []),
+    [safeContent]
+  );
 
   return (
     <Box flexDirection="column" marginY={0}>
@@ -336,7 +344,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       </Box>
 
       {/* Body with left gutter │ */}
-      {content ? (
+      {safeContent ? (
         <Box flexDirection="column">
           {blocks.map((block, i) => {
             if (block.type === "code") {
@@ -390,10 +398,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       {error ? (
         <Box flexDirection="column">
           {error.split(/\r?\n/).map((errLine, errIdx) => {
-            const cleanLine =
+            const cleanLine = sanitizeUiText(
               errIdx === 0
                 ? errLine.replace(/^✗\s*(?:Error:\s*)?/i, "")
-                : errLine;
+                : errLine
+            );
             return (
               <Box key={`err-${errIdx}`}>
                 <Text color="cyan" dimColor>│ </Text>

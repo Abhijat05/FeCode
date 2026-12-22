@@ -9,6 +9,7 @@ import { symbols } from "./symbols.js";
 import { truncateText } from "./AppShell.js";
 import { useAnimationClock } from "./spinnerUtils.js";
 import { ActivitySprite } from "./ThinkingIndicator.js";
+import { sanitizeUiText } from "./terminalSanitizer.js";
 
 export interface CurrentStepViewProps {
   stepOrder?: number;
@@ -51,7 +52,7 @@ export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
   const cols = stdout?.columns ?? 80;
   const maxContentLen = Math.max(24, cols - 20);
   const sanitizeSingleLine = (val?: string) =>
-    val ? val.replace(/\s+/g, " ").trim() : undefined;
+    val ? sanitizeUiText(val, { singleLine: true }).replace(/\s+/g, " ").trim() : undefined;
   const headerLabel = truncateText(
     sanitizeSingleLine(title || toolName || command) || "",
     Math.max(24, cols - 32)

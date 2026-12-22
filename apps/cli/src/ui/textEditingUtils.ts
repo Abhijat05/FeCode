@@ -383,7 +383,7 @@ export function resolveKeyAction(
   }
 
   // Preserve bracketed paste sequences so processPastedInput can collapse multi-line text
-  if (input.includes("[200~") || input.includes("[201~")) {
+  if (input.includes("\x1b[200~") || input.includes("\x1b[201~")) {
     return { type: "insert", text: input };
   }
 
@@ -392,12 +392,16 @@ export function resolveKeyAction(
     return { type: "ignore" };
   }
 
-  // Strip any remaining ANSI or ASCII control characters
+  // Strip any remaining ANSI, OSC, C1, DEL, or ASCII control characters
   const clean = input
     // eslint-disable-next-line no-control-regex
-    .replace(/\x1b\[[0-9;]*[a-zA-Z~]/g, "")
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)/g, "")
     // eslint-disable-next-line no-control-regex
-    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+    .replace(/\x9d[^\x9c\x07]*(?:\x9c|\x07|$)/g, "")
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x1b\x9b]\[[\d;?]*[ -/]*[@-~]/g, "")
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x08\x0b-\x1f\x7f\u0080-\u009f]/g, "");
 
   if (clean.length > 0) {
     return { type: "insert", text: clean };

@@ -3,6 +3,7 @@ import { Box, Text, useStdout } from "ink";
 import { symbols } from "./symbols.js";
 import { truncateText } from "./AppShell.js";
 import { getToolBadgeInfo } from "./toolBadgingUtils.js";
+import { sanitizeUiText } from "./terminalSanitizer.js";
 
 export interface ToolCallRecord {
   id: string;
@@ -85,19 +86,27 @@ export const ToolExecutionCard: React.FC<ToolExecutionCardProps> = ({ toolCall }
   const cols = stdout?.columns ?? 80;
   const maxDetailLen = Math.max(24, cols - 26);
   const badgeInfo = getToolBadgeInfo(name);
-  const cleanName = getCleanToolName(name);
+  const cleanName = sanitizeUiText(getCleanToolName(name), { singleLine: true });
   const durationText = formatToolDuration(durationMs);
 
   const isSuccess = status === "success";
   const isError = status === "error";
   const isRunning = status === "running";
 
-  const normalizedError = error ? error.replace(/\s+/g, " ").trim() : undefined;
+  const normalizedError = error
+    ? sanitizeUiText(error, { singleLine: true }).replace(/\s+/g, " ").trim()
+    : undefined;
   const errorReserve = isError && normalizedError ? Math.min(34, normalizedError.length + 4) : 0;
   const targetMaxLen = Math.max(18, maxDetailLen - errorReserve - (durationText ? durationText.length + 3 : 0));
 
   const displayTarget = target
-    ? truncateText(target.replace(/\s+/g, " ").trim(), targetMaxLen)
+    ? truncateText(
+        sanitizeUiText(target, { singleLine: true }).replace(/\s+/g, " ").trim(),
+        targetMaxLen
+      )
+    : undefined;
+  const displaySummary = summary
+    ? sanitizeUiText(summary, { singleLine: true }).replace(/\s+/g, " ").trim()
     : undefined;
   const displayError = normalizedError
     ? truncateText(normalizedError, Math.max(18, Math.min(36, maxDetailLen - 16)))
@@ -123,9 +132,9 @@ export const ToolExecutionCard: React.FC<ToolExecutionCardProps> = ({ toolCall }
         </Box>
       )}
 
-      {summary && (
+      {displaySummary && (
         <Box marginRight={1} flexShrink={1}>
-          <Text color="gray">({summary})</Text>
+          <Text color="gray">({displaySummary})</Text>
         </Box>
       )}
 

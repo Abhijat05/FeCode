@@ -1,3 +1,5 @@
+import { sanitizeUiText } from "./ui/terminalSanitizer.js";
+
 /**
  * Splits pasted text into normalized lines, accounting for CRLF and trailing newlines.
  */
@@ -24,9 +26,9 @@ export function formatPasteToken(id: number, lineCount: number): string {
 /**
  * Processes incoming input from the terminal or text input handler.
  * Detects bracketed paste delimiters or unbracketed multi-line text:
- * - If 2+ lines: records full raw text in registry, returns compact token string.
- * - If 1 line: returns original text without tokenization.
- * Also sanitizes mouse escapes and residual ANSI.
+ * - If 2+ lines: records sanitized text in registry, returns compact token string.
+ * - If 1 line: returns sanitized text without tokenization.
+ * Also sanitizes mouse escapes, C1 controls, and residual ANSI.
  */
 export function processPastedInput(
   rawVal: string,
@@ -38,31 +40,33 @@ export function processPastedInput(
 
   /* eslint-disable no-control-regex */
   // 1. Handle bracketed paste blocks first: \x1b[200~...content...\x1b[201~
-  if (val.includes("[200~") && val.includes("[201~")) {
-    val = val.replace(/(?:\x1b)?\[200~([\s\S]*?)(?:\x1b)?\[201~/g, (_match, content: string) => {
-      const lines = getPasteLines(content);
+  if (val.includes("\x1b[200~") && val.includes("\x1b[201~")) {
+    val = val.replace(/\x1b\[200~([\s\S]*?)\x1b\[201~/g, (_match, content: string) => {
+      const safeContent = sanitizeUiText(content);
+      const lines = getPasteLines(safeContent);
       if (lines.length >= 2) {
         counterRef.current += 1;
         const token = formatPasteToken(counterRef.current, lines.length);
-        registry.set(token, content);
+        registry.set(token, safeContent);
         return token;
       }
-      return content.replace(/\r?\n/g, " ");
+      return safeContent.replace(/\r?\n/g, " ");
     });
   }
 
-  // 2. Sanitize any orphaned bracketed paste or mouse escape sequences
+  // 2. Sanitize any orphaned bracketed paste, mouse escape sequences, OSC/CSI/C1 controls
   if (
-    val.includes("[200~") ||
-    val.includes("[201~") ||
+    val.includes("\x1b[200~") ||
+    val.includes("\x1b[201~") ||
     val.includes("[<") ||
-    val.includes("\x1b")
+    val.includes("\x1b") ||
+    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u0080-\u009f]/.test(val)
   ) {
     val = val
-      .replace(/\x1b?\[200~/g, "")
-      .replace(/\x1b?\[201~/g, "")
-      .replace(/\x1b?\[<\d+;\d+;\d+[Mm]/g, "")
-      .replace(/\x1b/g, "");
+      .replace(/\x1b\[200~/g, "")
+      .replace(/\x1b\[201~/g, "")
+      .replace(/\x1b?\[<\d+;\d+;\d+[Mm]/g, "");
+    val = sanitizeUiText(val);
   }
   /* eslint-enable no-control-regex */
 
@@ -80,7 +84,7 @@ export function processPastedInput(
       valEnd--;
     }
 
-    const inserted = val.slice(start, valEnd + 1);
+    const inserted = sanitizeUiText(val.slice(start, valEnd + 1));
     const lines = getPasteLines(inserted);
 
     if (lines.length >= 2) {

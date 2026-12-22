@@ -12,6 +12,7 @@ import {
   insertText,
   resolveKeyAction
 } from "./textEditingUtils.js";
+import { sanitizeUiText } from "./terminalSanitizer.js";
 
 export interface EnhancedTextInputProps {
   value: string;
@@ -25,18 +26,14 @@ export interface EnhancedTextInputProps {
 }
 
 function cleanPastedInput(raw: string, mask?: string): string {
-  if (!mask) {
-    return raw;
+  const withoutWrappers = raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\[20[01]~/g, "");
+  let text = sanitizeUiText(withoutWrappers, { singleLine: Boolean(mask) });
+  if (mask) {
+    // eslint-disable-next-line no-control-regex
+    text = text.replace(/[\r\n\t\x00-\x1F\x7F]/g, "").trim();
   }
-  let text = raw
-    // eslint-disable-next-line no-control-regex
-    .replace(/\x1b\[20[01]~/g, "")
-    .replace(/\[20[01]~/g, "")
-    // eslint-disable-next-line no-control-regex
-    .replace(/\x1b\[[0-9;]*[a-zA-Z~]/g, "");
-
-  // eslint-disable-next-line no-control-regex
-  text = text.replace(/[\r\n\t\x00-\x1F\x7F]/g, "").trim();
   return text;
 }
 
@@ -77,7 +74,7 @@ export const EnhancedTextInput: React.FC<EnhancedTextInputProps> = ({
   useEffect(() => {
     if (!focus) return;
     const handleRaw = (data: string) => {
-      if (typeof data === "string" && data.startsWith("\x1b")) {
+      if (typeof data === "string" && data.includes("\x1b")) {
         lastRawInputRef.current = data;
       }
     };
@@ -179,8 +176,13 @@ export const EnhancedTextInput: React.FC<EnhancedTextInputProps> = ({
 
   useInput(
     (input, key) => {
-      const effectiveInput = input || lastRawInputRef.current;
+      const rawCaptured = lastRawInputRef.current;
       lastRawInputRef.current = "";
+      const effectiveInput =
+        rawCaptured &&
+        (rawCaptured.includes("\x1b[200~") || rawCaptured.includes("\x1b[201~"))
+          ? rawCaptured
+          : input || rawCaptured;
 
       // Handle chunked bracketed paste sequences across multiple stdin events
       if (pasteBufferRef.current !== null) {
@@ -189,7 +191,7 @@ export const EnhancedTextInput: React.FC<EnhancedTextInputProps> = ({
           pasteTimerRef.current = null;
         }
         pasteBufferRef.current += effectiveInput;
-        if (pasteBufferRef.current.includes("[201~")) {
+        if (pasteBufferRef.current.includes("\x1b[201~")) {
           const completePaste = cleanPastedInput(pasteBufferRef.current, mask);
           pasteBufferRef.current = null;
           if (isAllSelectedRef.current) {
@@ -226,8 +228,8 @@ export const EnhancedTextInput: React.FC<EnhancedTextInputProps> = ({
         return;
       }
 
-      if (effectiveInput.includes("[200~")) {
-        if (effectiveInput.includes("[201~")) {
+      if (effectiveInput.includes("\x1b[200~")) {
+        if (effectiveInput.includes("\x1b[201~")) {
           const completePaste = cleanPastedInput(effectiveInput, mask);
           if (isAllSelectedRef.current) {
             setIsAllSelected(false);

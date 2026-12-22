@@ -59,6 +59,11 @@ describe("outputSanitizer", () => {
         "\x1b[31mError\x1b[0m: \x1b[2J\x1b[H\x1b]52;c;payload\x07\x1b[32mSuccess\x1b[0m";
       expect(stripHostileAnsi(mixed)).toBe("\x1b[31mError\x1b[0m: \x1b[32mSuccess\x1b[0m");
     });
+
+    it("strips C1 control sequences and DEL while preserving SGR formatting", () => {
+      const c1Payload = "\x9b2J\x9d52;c;evil\x9c\x85Hello\x7f \x1b[32mWorld\x1b[0m";
+      expect(stripHostileAnsi(c1Payload)).toBe("Hello \x1b[32mWorld\x1b[0m");
+    });
   });
 
   describe("normalizeCarriageReturns", () => {

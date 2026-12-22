@@ -3,6 +3,7 @@ import { Box, Text, useInput, useStdout } from "ink";
 import { getToolBadgeInfo, getRiskColor } from "./toolBadgingUtils.js";
 import { truncateText } from "./AppShell.js";
 import { symbols } from "./symbols.js";
+import { sanitizeUiText } from "./terminalSanitizer.js";
 
 export interface ChangeReviewItem {
   path: string;
@@ -281,7 +282,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
     >
       <Box marginBottom={0} justifyContent="space-between">
         <Text bold color="yellow">
-          {getHeaderTitle()}
+          {sanitizeUiText(getHeaderTitle(), { singleLine: true })}
         </Text>
         <Box>
           <Text color="gray">Risk: </Text>
@@ -296,8 +297,8 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
           <Text color="gray">Step: </Text>
           <Text bold color="white">
             {stepOrder !== undefined && totalSteps !== undefined
-              ? `[${stepOrder}/${totalSteps}] ${stepTitle}`
-              : stepTitle}
+              ? `[${stepOrder}/${totalSteps}] ${sanitizeUiText(stepTitle, { singleLine: true })}`
+              : sanitizeUiText(stepTitle, { singleLine: true })}
           </Text>
         </Box>
       )}
@@ -306,18 +307,19 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
         <Box marginTop={0}>
           <Text color="gray">Tool: </Text>
           <Text bold color={getToolBadgeInfo(toolName).color}>
-            {toolName}
+            {sanitizeUiText(toolName, { singleLine: true })}
           </Text>
         </Box>
       )}
 
-      {effectiveCommand && (
-        effectiveCommand.includes("\n") ? (
+      {effectiveCommand && (() => {
+        const safeCommand = sanitizeUiText(effectiveCommand);
+        return safeCommand.includes("\n") ? (
           <Box marginTop={0} flexDirection="column">
             <Text color="gray">Command:</Text>
             <Box marginLeft={2} flexDirection="column">
               {(() => {
-                const cmdLines = effectiveCommand.split(/\r?\n/);
+                const cmdLines = safeCommand.split(/\r?\n/);
                 const shown = commandExpanded
                   ? cmdLines
                   : cmdLines.slice(0, maxCommandMultiLines);
@@ -352,8 +354,8 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
               <Text color="gray">Command: </Text>
               <Text bold color="yellow">
                 {commandExpanded
-                  ? effectiveCommand
-                  : truncateText(effectiveCommand, maxCommandPreviewChars)}
+                  ? safeCommand
+                  : truncateText(safeCommand, maxCommandPreviewChars)}
               </Text>
             </Box>
             {isCommandTruncated && (
@@ -364,14 +366,14 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
               </Text>
             )}
           </Box>
-        )
-      )}
+        );
+      })()}
 
       {effectiveTarget && !changeReview?.files?.length && (
         <Box marginTop={0}>
           <Text color="gray">Target: </Text>
           <Text bold color="cyan">
-            {truncateText(effectiveTarget, Math.max(30, cols - 14))}
+            {truncateText(sanitizeUiText(effectiveTarget, { singleLine: true }), Math.max(30, cols - 14))}
           </Text>
         </Box>
       )}
@@ -381,9 +383,9 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
           <Text color="gray">Arguments:</Text>
           {extraArgEntries.map(([key, val]) => (
             <Box key={`arg-${key}`} marginLeft={2}>
-              <Text color="cyan">{key}: </Text>
+              <Text color="cyan">{sanitizeUiText(key, { singleLine: true })}: </Text>
               <Text color="white">
-                {truncateText(val, Math.max(60, (cols - 12) * 2))}
+                {truncateText(sanitizeUiText(val, { singleLine: true }), Math.max(60, (cols - 12) * 2))}
               </Text>
             </Box>
           ))}
@@ -394,7 +396,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
         <Box marginTop={0}>
           <Text color="gray">Reason: </Text>
           <Text color="white">
-            {truncateText(reason.replace(/\s+/g, " ").trim(), Math.max(40, (cols - 14) * 2))}
+            {truncateText(sanitizeUiText(reason, { singleLine: true }).replace(/\s+/g, " ").trim(), Math.max(40, (cols - 14) * 2))}
           </Text>
         </Box>
       )}
@@ -404,7 +406,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
           <Text color="gray">Files / Resources ({affectedTargets.length}):</Text>
           {affectedTargets.slice(0, maxVisibleTargets).map((t, i) => (
             <Text key={`target-${i}`} color="cyan">
-              {"  "}• {t}
+              {"  "}• {sanitizeUiText(t, { singleLine: true })}
             </Text>
           ))}
           {affectedTargets.length > maxVisibleTargets && (
@@ -425,7 +427,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
           {changeReview.files.map((cf, idx) => (
             <Box key={`cf-${idx}`} flexDirection="column" marginLeft={1}>
               <Box>
-                <Text color="white">{cf.path}</Text>
+                <Text color="white">{sanitizeUiText(cf.path, { singleLine: true })}</Text>
                 {cf.additions !== undefined && cf.deletions !== undefined && (
                   <Text color="gray">
                     {" "}
@@ -449,7 +451,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
                         key={`diff-${lIdx}`}
                         color={isAdd ? "green" : isDel ? "red" : "gray"}
                       >
-                        {line}
+                        {sanitizeUiText(line)}
                       </Text>
                     );
                   })}
@@ -492,7 +494,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
                 key={`diff-raw-${lIdx}`}
                 color={isAdd ? "green" : isDel ? "red" : "gray"}
               >
-                {line}
+                {sanitizeUiText(line)}
               </Text>
             );
           })}

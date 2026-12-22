@@ -17,6 +17,11 @@ const CSI_NON_SGR_REGEX = /\x1b\[[\d;?]*([@A-Z[\\\]^_`a-ln-z{|}~])/g;
 // Other two-character or mode terminal escape codes (e.g., ESC c reset, ESC 7/8 cursor save/restore)
 const MISC_ESC_REGEX = /\x1b[=><#%()][0-9A-Za-z]?|\x1b[78cDEMHNOPVWXZ]/g;
 
+// 8-bit C1 OSC/CSI sequences, DEL (0x7f), and 8-bit C1 control block (0x80-0x9f)
+const C1_OSC_REGEX = /\x9d[^\x9c\x07]*(?:\x9c|\x07|$)/g;
+const C1_CSI_REGEX = /\x9b[\d;?]*[ -/]*[@-~]/g;
+const C1_AND_DEL_REGEX = /[\x7f\u0080-\u009f]/g;
+
 // Stray ESC characters that are not part of a valid SGR sequence
 const STRAY_ESC_REGEX = /\x1b(?!\[[0-9;]*m)/g;
 
@@ -31,8 +36,11 @@ export function stripHostileAnsi(text: string): string {
   if (!text) return "";
   return text
     .replace(OSC_REGEX, "")
+    .replace(C1_OSC_REGEX, "")
     .replace(CSI_NON_SGR_REGEX, "")
+    .replace(C1_CSI_REGEX, "")
     .replace(MISC_ESC_REGEX, "")
+    .replace(C1_AND_DEL_REGEX, "")
     .replace(STRAY_ESC_REGEX, "");
 }
 
