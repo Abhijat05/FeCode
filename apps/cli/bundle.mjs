@@ -34,7 +34,7 @@ await build({
   build: {
     target: "node20",
     outDir: path.resolve(cliDir, "dist"),
-    emptyOutDir: false,
+    emptyOutDir: true,
     lib: {
       entry: path.resolve(cliDir, "src/index.tsx"),
       formats: ["es"],
