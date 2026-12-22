@@ -25,7 +25,62 @@ export function sanitizeReason(str: string): string {
     .replace(/(?:sk_[a-zA-Z0-9_-]{16,})/g, "[REDACTED_API_KEY]")
     .replace(/(?:nvapi-[a-zA-Z0-9_-]{10,})/g, "[REDACTED_API_KEY]")
     .replace(/(?:AIza[0-9A-Za-z-_]{30,})/g, "[REDACTED_API_KEY]")
-    .replace(/(?:ghp_[a-zA-Z0-9]{20,})/g, "[REDACTED_TOKEN]");
+    .replace(/(?:ghp_[a-zA-Z0-9]{20,})/g, "[REDACTED_TOKEN]")
+    .replace(/([?&]key=)[^&\s"']+/gi, "$1[REDACTED_API_KEY]");
+}
+
+export function scrubErrorSecret(text: string, apiKey?: string): string {
+  let sanitized = sanitizeReason(text);
+  if (apiKey) {
+    sanitized = sanitized.split(apiKey).join("[REDACTED_API_KEY]");
+  }
+  return sanitized;
+}
+
+export function attachErrorMetadata(outError: Error, source: unknown): Error {
+  if (!source || typeof source !== "object") {
+    return outError;
+  }
+  const srcObj = source as Record<string, unknown>;
+  const causeObj =
+    srcObj.cause && typeof srcObj.cause === "object"
+      ? (srcObj.cause as Record<string, unknown>)
+      : undefined;
+
+  const status =
+    typeof srcObj.status === "number"
+      ? srcObj.status
+      : typeof causeObj?.status === "number"
+        ? causeObj.status
+        : undefined;
+  const statusCode =
+    typeof srcObj.statusCode === "number"
+      ? srcObj.statusCode
+      : typeof causeObj?.statusCode === "number"
+        ? causeObj.statusCode
+        : undefined;
+  const code =
+    typeof srcObj.code === "string"
+      ? srcObj.code
+      : typeof causeObj?.code === "string"
+        ? causeObj.code
+        : undefined;
+
+  if (status !== undefined) {
+    Object.assign(outError, { status });
+  }
+  if (statusCode !== undefined) {
+    Object.assign(outError, { statusCode });
+  } else if (status !== undefined) {
+    Object.assign(outError, { statusCode: status });
+  }
+  if (code !== undefined) {
+    Object.assign(outError, { code });
+  }
+  if (srcObj.cause !== undefined) {
+    Object.assign(outError, { cause: srcObj.cause });
+  }
+  return outError;
 }
 
 export function classifyProviderError(err: unknown): ProviderErrorClassification {
@@ -101,44 +156,7 @@ export function classifyProviderError(err: unknown): ProviderErrorClassification
     };
   }
 
-  // 2. Fallback-eligible Quota Exhaustion & Rate Limiting
-  if (
-    code === "insufficient_quota" ||
-    lowerMessage.includes("insufficient_quota") ||
-    lowerMessage.includes("resource_exhausted") ||
-    lowerMessage.includes("resourceexhausted") ||
-    lowerMessage.includes("quota exceeded") ||
-    lowerMessage.includes("exceeded your current quota") ||
-    lowerMessage.includes("billing details")
-  ) {
-    return {
-      category: "quota_exhaustion",
-      isFallbackEligible: true,
-      isRetryable: false,
-      statusCode: statusCode ?? 429,
-      code: code ?? "quota_exhausted",
-      reason: sanitizedMessage
-    };
-  }
-
-  if (
-    statusCode === 429 ||
-    code === "rate_limit_exceeded" ||
-    lowerMessage.includes("rate_limit") ||
-    lowerMessage.includes("rate limit") ||
-    lowerMessage.includes("too many requests")
-  ) {
-    return {
-      category: "rate_limit",
-      isFallbackEligible: true,
-      isRetryable: false,
-      statusCode: 429,
-      code: code ?? "rate_limit_exceeded",
-      reason: sanitizedMessage
-    };
-  }
-
-  // 3. Authentication & Authorization (Non-fallback)
+  // 2. Authentication & Authorization (Non-fallback; evaluated before quota/rate-limit)
   if (
     statusCode === 401 ||
     code === "invalid_api_key" ||
@@ -177,24 +195,7 @@ export function classifyProviderError(err: unknown): ProviderErrorClassification
     };
   }
 
-  // 4. Model Availability / Not Found (Non-fallback)
-  if (
-    statusCode === 404 ||
-    lowerMessage.includes("model not found") ||
-    lowerMessage.includes("not found") ||
-    lowerMessage.includes("unknown model")
-  ) {
-    return {
-      category: "unsupported_model",
-      isFallbackEligible: false,
-      isRetryable: false,
-      statusCode: statusCode ?? 404,
-      code: code ?? "model_not_found",
-      reason: sanitizedMessage
-    };
-  }
-
-  // 5. Invalid Request / Validation (Non-fallback)
+  // 3. Invalid Request / Validation (Non-fallback)
   if (
     statusCode === 400 ||
     lowerMessage.includes("bad request") ||
@@ -207,6 +208,60 @@ export function classifyProviderError(err: unknown): ProviderErrorClassification
       isRetryable: false,
       statusCode: statusCode ?? 400,
       code: code ?? "invalid_request",
+      reason: sanitizedMessage
+    };
+  }
+
+  // 4. Fallback-eligible Quota Exhaustion & Rate Limiting
+  if (
+    code === "insufficient_quota" ||
+    lowerMessage.includes("insufficient_quota") ||
+    lowerMessage.includes("resource_exhausted") ||
+    lowerMessage.includes("resourceexhausted") ||
+    lowerMessage.includes("quota exceeded") ||
+    lowerMessage.includes("exceeded your current quota") ||
+    lowerMessage.includes("billing details")
+  ) {
+    return {
+      category: "quota_exhaustion",
+      isFallbackEligible: true,
+      isRetryable: false,
+      statusCode: statusCode ?? 429,
+      code: code ?? "quota_exhausted",
+      reason: sanitizedMessage
+    };
+  }
+
+  if (
+    statusCode === 429 ||
+    code === "rate_limit_exceeded" ||
+    lowerMessage.includes("rate_limit") ||
+    lowerMessage.includes("rate limit") ||
+    lowerMessage.includes("too many requests")
+  ) {
+    return {
+      category: "rate_limit",
+      isFallbackEligible: true,
+      isRetryable: false,
+      statusCode: 429,
+      code: code ?? "rate_limit_exceeded",
+      reason: sanitizedMessage
+    };
+  }
+
+  // 5. Model Availability / Not Found (Non-fallback)
+  if (
+    statusCode === 404 ||
+    lowerMessage.includes("model not found") ||
+    lowerMessage.includes("unknown model") ||
+    ((statusCode === undefined || statusCode === 404) && lowerMessage.includes("not found"))
+  ) {
+    return {
+      category: "unsupported_model",
+      isFallbackEligible: false,
+      isRetryable: false,
+      statusCode: statusCode ?? 404,
+      code: code ?? "model_not_found",
       reason: sanitizedMessage
     };
   }

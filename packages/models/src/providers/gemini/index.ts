@@ -1,5 +1,6 @@
 import { GoogleGenAI, type Content, type Tool as GeminiTool } from "@google/genai";
 import { sanitizeApiKey } from "../../sanitization.js";
+import { attachErrorMetadata, scrubErrorSecret } from "../../errors/classification.js";
 import type {
   ModelCapabilities,
   ModelEvent,
@@ -591,20 +592,26 @@ export class GeminiModelProvider implements ModelProvider {
       }
     } catch (err: unknown) {
       const error = err instanceof Error ? err : new Error(String(err));
-      let message = error.message;
+      const causeMsg =
+        error.cause &&
+        typeof (error.cause as { message?: unknown }).message === "string"
+          ? ` (${scrubErrorSecret((error.cause as { message: string }).message, this.apiKey)})`
+          : "";
+      let message = `${scrubErrorSecret(error.message, this.apiKey)}${causeMsg}`;
       if (
         message.includes("API_KEY_INVALID") ||
         message.includes("401 Unauthorized") ||
         message.toLowerCase().includes("invalid api key")
       ) {
-        message = `Gemini API key is invalid or unauthorized. Please check your GEMINI_API_KEY environment variable. Original error: ${error.message}`;
+        message = `Gemini API key is invalid or unauthorized. Please check your GEMINI_API_KEY environment variable. Original error: ${message}`;
       } else if (
         message.includes("RESOURCE_EXHAUSTED") ||
         message.includes("429 Too Many Requests")
       ) {
         message = `Gemini quota exceeded or rate limit reached (429 ResourceExhausted). Please wait a moment before retrying.`;
       }
-      yield { type: "error", error: new Error(message) };
+      const outError = attachErrorMetadata(new Error(message), error);
+      yield { type: "error", error: outError };
     }
   }
 }

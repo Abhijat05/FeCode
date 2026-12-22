@@ -6,7 +6,9 @@ import type {
   ProviderAttemptInfo
 } from "../types.js";
 import {
+  attachErrorMetadata,
   classifyProviderError,
+  sanitizeReason,
   type ProviderErrorCategory
 } from "../errors/classification.js";
 
@@ -426,9 +428,20 @@ export class FallbackModelProvider implements ModelProvider {
         currentAttempt.completedAt = failedAt;
         currentAttempt.durationMs = Math.max(0, failedAt - currentAttempt.startedAt);
       }
+      let outError: Error;
+      if (lastError) {
+        const scrubbed = sanitizeReason(lastError.message);
+        if (scrubbed !== lastError.message) {
+          outError = attachErrorMetadata(new Error(scrubbed), lastError);
+        } else {
+          outError = lastError;
+        }
+      } else {
+        outError = new Error("Provider execution failed");
+      }
       yield {
         type: "error",
-        error: lastError || new Error("Provider execution failed")
+        error: outError
       };
       return;
     }

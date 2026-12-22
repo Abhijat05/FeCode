@@ -193,6 +193,32 @@ describe("Provider Error Classification", () => {
       expect(result.category).toBe("permission_denied");
     });
 
+    it("prioritizes 401/403/400 auth and validation errors over quota/rate-limit keywords", () => {
+      const authWithQuotaMsg = Object.assign(
+        new Error("401 Unauthorized: quota check failed for this key"),
+        { status: 401 }
+      );
+      const authResult = classifyProviderError(authWithQuotaMsg);
+      expect(authResult.category).toBe("authentication");
+      expect(authResult.isFallbackEligible).toBe(false);
+
+      const forbiddenWithRateMsg = Object.assign(
+        new Error("403 Forbidden: rate limit / billing access denied"),
+        { status: 403 }
+      );
+      const forbiddenResult = classifyProviderError(forbiddenWithRateMsg);
+      expect(forbiddenResult.category).toBe("permission_denied");
+      expect(forbiddenResult.isFallbackEligible).toBe(false);
+
+      const badReqWithQuotaMsg = Object.assign(
+        new Error("400 Bad Request: quota tier invalid"),
+        { status: 400 }
+      );
+      const badReqResult = classifyProviderError(badReqWithQuotaMsg);
+      expect(badReqResult.category).toBe("invalid_request");
+      expect(badReqResult.isFallbackEligible).toBe(false);
+    });
+
     it("classifies unknown generic errors as internal_error", () => {
       const err = new Error("Unexpected parsing token failure");
       const result = classifyProviderError(err);
@@ -210,6 +236,13 @@ describe("Provider Error Classification", () => {
 
       expect(sanitized).not.toContain("sk-ant-abcdefghijklmnopqrstuvwxyz0123");
       expect(sanitized).toContain("[REDACTED_API_KEY]");
+    });
+
+    it("redacts query parameter ?key= secrets from error messages", () => {
+      const message = "Request failed for https://generativelanguage.googleapis.com/v1beta/models?key=custom-secret-token-value";
+      const sanitized = sanitizeReason(message);
+      expect(sanitized).not.toContain("custom-secret-token-value");
+      expect(sanitized).toContain("?key=[REDACTED_API_KEY]");
     });
   });
 });

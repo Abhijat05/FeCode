@@ -406,4 +406,37 @@ describe("GeminiModelProvider (offline unit tests)", () => {
       expect(events[1].error.message).toMatch(/timed out/i);
     }
   });
+
+  it("scrubs Gemini API keys and preserves HTTP status on emitted errors", async () => {
+    const secretKey = "AIzaSySecretMockKey1234567890abcdefghij";
+    const mockClient = {
+      models: {
+        generateContentStream: vi.fn(async () => {
+          throw Object.assign(
+            new Error(`401 Unauthorized calling endpoint?key=${secretKey} with ${secretKey}`),
+            { status: 401 }
+          );
+        })
+      }
+    } as unknown as GoogleGenAI;
+
+    const provider = new GeminiModelProvider({
+      apiKey: secretKey,
+      maxRetries: 0,
+      client: mockClient
+    });
+
+    const events: ModelEvent[] = [];
+    for await (const ev of provider.generate({ messages: [{ role: "user", content: "Hi" }] })) {
+      events.push(ev);
+    }
+
+    expect(events).toHaveLength(1);
+    expect(events[0].type).toBe("error");
+    if (events[0].type === "error") {
+      expect(events[0].error.message).not.toContain(secretKey);
+      expect(events[0].error.message).toContain("[REDACTED_API_KEY]");
+      expect((events[0].error as unknown as { status?: number }).status).toBe(401);
+    }
+  });
 });

@@ -7,6 +7,7 @@ import type {
 } from "../../types.js";
 import { OpenAICompatibleModelProvider } from "../openai-compatible/index.js";
 import { sanitizeApiKey, sanitizeBaseUrl } from "../../sanitization.js";
+import { attachErrorMetadata } from "../../errors/classification.js";
 
 export const DEFAULT_SARVAM_BASE_URL = "https://api.sarvam.ai/v2";
 export const DEFAULT_SARVAM_MODEL = "sarvam-105b";
@@ -162,14 +163,7 @@ export class SarvamModelProvider implements ModelProvider {
     if (updatedMessage === error.message) {
       return error;
     }
-    const formatted = new Error(updatedMessage);
-    const errObj = error as unknown as Record<string, unknown>;
-    if (errObj.code !== undefined) {
-      Object.assign(formatted, { code: errObj.code });
-    }
-    if (error.cause !== undefined) {
-      Object.assign(formatted, { cause: error.cause });
-    }
+    const formatted = attachErrorMetadata(new Error(updatedMessage), error);
     return formatted;
   }
 }

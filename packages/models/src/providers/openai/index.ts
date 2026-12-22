@@ -7,7 +7,11 @@ import type {
   TokenUsage
 } from "../../types.js";
 import type { ToolCall } from "../../tools/types.js";
-import { sanitizeReason, classifyProviderError } from "../../errors/classification.js";
+import {
+  attachErrorMetadata,
+  classifyProviderError,
+  scrubErrorSecret
+} from "../../errors/classification.js";
 import { sanitizeApiKey, sanitizeBaseUrl } from "../../sanitization.js";
 
 export interface OpenAIProviderOptions {
@@ -526,12 +530,9 @@ export class OpenAIModelProvider implements ModelProvider {
           ? (errorObj.code as string)
           : causeCode;
 
-        let sanitized = sanitizeReason(error.message);
+        let sanitized = scrubErrorSecret(error.message, this.apiKey);
         if (causeMsg) {
-          sanitized = `${sanitized} (${sanitizeReason(causeMsg)})`;
-        }
-        if (this.apiKey) {
-          sanitized = sanitized.split(this.apiKey).join("[REDACTED_API_KEY]");
+          sanitized = `${sanitized} (${scrubErrorSecret(causeMsg, this.apiKey)})`;
         }
         let message = sanitized;
 
@@ -564,13 +565,7 @@ export class OpenAIModelProvider implements ModelProvider {
           message = `OpenAI quota exceeded or rate limit reached (429 RateLimit). Please wait a moment before retrying.`;
         }
 
-        const outError = new Error(message);
-        if (errCode) {
-          Object.assign(outError, { code: errCode });
-        }
-        if (error.cause) {
-          Object.assign(outError, { cause: error.cause });
-        }
+        const outError = attachErrorMetadata(new Error(message), error);
 
         yield { type: "error", error: outError };
         return;

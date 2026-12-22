@@ -432,4 +432,39 @@ describe("OpenAIModelProvider (offline unit tests)", () => {
       }
     ]);
   });
+
+  it("preserves HTTP status and scrubs API key on emitted errors", async () => {
+    const secretKey = "sk-custom-openai-secret-9876543210";
+    const mockClient = {
+      chat: {
+        completions: {
+          create: vi.fn(async () => {
+            throw Object.assign(
+              new Error(`401 Unauthorized for quota key=${secretKey}`),
+              { status: 401, statusCode: 401 }
+            );
+          })
+        }
+      }
+    } as unknown as OpenAI;
+
+    const provider = new OpenAIModelProvider({
+      apiKey: secretKey,
+      maxRetries: 0,
+      client: mockClient
+    });
+
+    const events: ModelEvent[] = [];
+    for await (const ev of provider.generate({ messages: [{ role: "user", content: "Hi" }] })) {
+      events.push(ev);
+    }
+
+    expect(events).toHaveLength(1);
+    expect(events[0].type).toBe("error");
+    if (events[0].type === "error") {
+      expect(events[0].error.message).not.toContain(secretKey);
+      expect((events[0].error as unknown as { status?: number }).status).toBe(401);
+      expect((events[0].error as unknown as { statusCode?: number }).statusCode).toBe(401);
+    }
+  });
 });
