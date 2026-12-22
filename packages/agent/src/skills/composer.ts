@@ -8,6 +8,7 @@ import type { CodeContextResult } from "../context/types.js";
 import { CodeContextFormatter } from "../context/formatter.js";
 import { DEFAULT_SYSTEM_PROMPT } from "../systemPrompt.js";
 import { SkillContextFormatter } from "./formatter.js";
+import { fenceUntrustedContent } from "../context/toolResultSanitizer.js";
 
 export interface ComposeSystemPromptOptions {
   baseSystemPrompt?: string;
@@ -43,65 +44,81 @@ export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): s
 
   if (options.projectContext) {
     const ctx = options.projectContext;
-    const ctxLines: string[] = ["## Project Context"];
+    const ctxLines: string[] = [];
+    const singleLine = (val: string) => val.replace(/[\r\n]+/g, " ").trim();
 
     if (ctx.framework) {
       ctxLines.push(
-        `- Framework: ${ctx.framework}${ctx.frameworkVersion ? ` (${ctx.frameworkVersion})` : ""}`
+        `- Framework: ${singleLine(ctx.framework)}${ctx.frameworkVersion ? ` (${singleLine(ctx.frameworkVersion)})` : ""}`
       );
     }
     if (ctx.languages && ctx.languages.length > 0) {
-      ctxLines.push(`- Languages: ${ctx.languages.join(", ")}`);
+      ctxLines.push(`- Languages: ${ctx.languages.map(singleLine).join(", ")}`);
     }
     if (ctx.packageManager) {
-      ctxLines.push(`- Package Manager: ${ctx.packageManager}`);
+      ctxLines.push(`- Package Manager: ${singleLine(ctx.packageManager)}`);
     }
     if (ctx.buildTool) {
-      ctxLines.push(`- Build Tool: ${ctx.buildTool}`);
+      ctxLines.push(`- Build Tool: ${singleLine(ctx.buildTool)}`);
     } else if (ctx.buildTools && ctx.buildTools.length > 0) {
-      ctxLines.push(`- Build Tool: ${ctx.buildTools.join(", ")}`);
+      ctxLines.push(`- Build Tool: ${ctx.buildTools.map(singleLine).join(", ")}`);
     }
     if (ctx.testing && ctx.testing.length > 0) {
-      ctxLines.push(`- Testing: ${ctx.testing.join(", ")}`);
+      ctxLines.push(`- Testing: ${ctx.testing.map(singleLine).join(", ")}`);
     }
     if (ctx.lintTools && ctx.lintTools.length > 0) {
-      ctxLines.push(`- Linting: ${ctx.lintTools.join(", ")}`);
+      ctxLines.push(`- Linting: ${ctx.lintTools.map(singleLine).join(", ")}`);
     }
     if (ctx.formatTools && ctx.formatTools.length > 0) {
-      ctxLines.push(`- Formatting: ${ctx.formatTools.join(", ")}`);
+      ctxLines.push(`- Formatting: ${ctx.formatTools.map(singleLine).join(", ")}`);
     }
     if (ctx.styling && ctx.styling.length > 0) {
-      ctxLines.push(`- Styling: ${ctx.styling.join(", ")}`);
+      ctxLines.push(`- Styling: ${ctx.styling.map(singleLine).join(", ")}`);
     }
     if (ctx.workspaces && ctx.workspaces.isMonorepo) {
       ctxLines.push(
-        `- Workspaces: ${ctx.workspaces.type || "monorepo"}${
+        `- Workspaces: ${singleLine(ctx.workspaces.type || "monorepo")}${
           ctx.workspaces.packages?.length
-            ? ` (${ctx.workspaces.packages.join(", ")})`
+            ? ` (${ctx.workspaces.packages.map(singleLine).join(", ")})`
             : ""
         }`
       );
     }
     if (ctx.importantDirectories && ctx.importantDirectories.length > 0) {
-      ctxLines.push(`- Important Directories: ${ctx.importantDirectories.join(", ")}`);
+      ctxLines.push(
+        `- Important Directories: ${ctx.importantDirectories.map(singleLine).join(", ")}`
+      );
     } else {
       if (ctx.structure?.sourceDirectories?.length > 0) {
-        ctxLines.push(`- Source Directories: ${ctx.structure.sourceDirectories.join(", ")}`);
+        ctxLines.push(
+          `- Source Directories: ${ctx.structure.sourceDirectories.map(singleLine).join(", ")}`
+        );
       }
       if (ctx.structure?.componentDirectories?.length > 0) {
-        ctxLines.push(`- Component Directories: ${ctx.structure.componentDirectories.join(", ")}`);
+        ctxLines.push(
+          `- Component Directories: ${ctx.structure.componentDirectories.map(singleLine).join(", ")}`
+        );
       }
     }
 
-    if (ctxLines.length > 1) {
-      sections.push(ctxLines.join("\n"));
+    if (ctxLines.length > 0) {
+      sections.push(
+        `## Project Context\n\n${fenceUntrustedContent(ctxLines.join("\n"), {
+          source: "project_context"
+        })}`
+      );
     }
   }
 
   if (options.explorationResult) {
     if (typeof options.explorationResult === "string") {
       if (options.explorationResult.trim().length > 0) {
-        sections.push(options.explorationResult.trim());
+        sections.push(
+          `## Repository Exploration\n\n${fenceUntrustedContent(
+            options.explorationResult.trim(),
+            { source: "repository_exploration" }
+          )}`
+        );
       }
     } else {
       const formatter = new RepositoryExplorationFormatter();

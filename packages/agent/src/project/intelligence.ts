@@ -362,9 +362,16 @@ export class ProjectIntelligence {
     }
 
     if (packageJson?.workspaces) {
-      const pkgs = Array.isArray(packageJson.workspaces)
+      const rawPkgs = Array.isArray(packageJson.workspaces)
         ? packageJson.workspaces
         : packageJson.workspaces.packages || [];
+      const pkgs = rawPkgs
+        .filter((p): p is string => typeof p === "string")
+        .map((p) =>
+          // eslint-disable-next-line no-control-regex
+          p.replace(/[\x00-\x1f\x7f\u0080-\u009f]/g, " ").trim().slice(0, 128)
+        )
+        .filter((p) => p.length > 0);
       const hasYarn = await fileExists(path.join(root, "yarn.lock"));
       return {
         isMonorepo: true,

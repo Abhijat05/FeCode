@@ -1,4 +1,5 @@
 import type { ExplorationResult } from "./types.js";
+import { fenceUntrustedContent } from "../context/toolResultSanitizer.js";
 
 export class RepositoryExplorationFormatter {
   public format(result: ExplorationResult): string {
@@ -6,18 +7,25 @@ export class RepositoryExplorationFormatter {
       return "";
     }
 
-    const lines = ["## Repository Exploration", "\nRelevant files:"];
+    const bodyLines = ["Relevant files:"];
     for (const file of result.relevantFiles) {
-      lines.push(`- ${file.path} — ${file.reason}`);
+      const safePath = file.path.replace(/[\r\n]+/g, " ");
+      const safeReason = file.reason.replace(/[\r\n]+/g, " ");
+      bodyLines.push(`- ${safePath} — ${safeReason}`);
     }
 
     if (result.directories.length > 0) {
-      lines.push("\nDirectories:");
+      bodyLines.push("\nDirectories:");
       for (const dir of result.directories) {
-        lines.push(`- ${dir}`);
+        bodyLines.push(`- ${dir.replace(/[\r\n]+/g, " ")}`);
       }
     }
 
-    return lines.join("\n");
+    return [
+      "## Repository Exploration",
+      fenceUntrustedContent(bodyLines.join("\n"), {
+        source: "repository_exploration"
+      })
+    ].join("\n\n");
   }
 }

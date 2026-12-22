@@ -25,6 +25,15 @@ function safeSliceTail(str: string, maxLen: number): string {
   return str.slice(startIndex);
 }
 
+function escapeXmlAttr(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[\r\n]+/g, " ");
+}
+
 /**
  * Neutralizes opening and closing boundary tags to prevent adversarial content
  * from breaking out of or forging XML boundary fences.
@@ -53,9 +62,9 @@ export function fenceUntrustedContent(
   // attacker-controlled text masquerade as sitting outside the untrusted boundary.
   const neutralized = neutralizeFenceTags(content);
   const attrs: string[] = [];
-  if (meta.source) attrs.push(`source="${meta.source}"`);
-  if (meta.path) attrs.push(`path="${meta.path}"`);
-  if (meta.command) attrs.push(`command="${meta.command.replace(/"/g, "&quot;")}"`);
+  if (meta.source) attrs.push(`source="${escapeXmlAttr(meta.source)}"`);
+  if (meta.path) attrs.push(`path="${escapeXmlAttr(meta.path)}"`);
+  if (meta.command) attrs.push(`command="${escapeXmlAttr(meta.command)}"`);
   const attrStr = attrs.length > 0 ? " " + attrs.join(" ") : "";
   return `<untrusted_content${attrStr}>\n${neutralized}\n</untrusted_content>`;
 }
@@ -114,13 +123,17 @@ export function sanitizeToolResultForContext(
           metaSource = outObj.created ? "write_file" : "edit_file";
         } else if (Array.isArray(outObj.matches)) {
           metaSource = "search_files";
+        } else if (Array.isArray(outObj.entries)) {
+          metaSource = "list_directory";
+        } else if (typeof outObj.output === "string" && outObj.taskId !== undefined) {
+          metaSource = "manage_task";
         }
       }
 
       const meta = { source: metaSource, path: metaPath, command: metaCommand };
 
-      // Check common high-volume string fields: content, stdout, stderr, text, diff
-      for (const key of ["content", "stdout", "stderr", "text", "diff"]) {
+      // Check common high-volume string fields: content, stdout, stderr, text, diff, output
+      for (const key of ["content", "stdout", "stderr", "text", "diff", "output"]) {
         if (typeof outObj[key] === "string") {
           let str = outObj[key] as string;
           if (str.length > 0) {
@@ -143,11 +156,41 @@ export function sanitizeToolResultForContext(
           const arr = outObj[key] as unknown[];
           const itemEstChars = arr.length > 0 ? Math.max(20, JSON.stringify(arr[0]).length) : 40;
           const maxAllowedItems = Math.max(2, Math.floor((maxChars - 300) / itemEstChars));
+          let bounded = arr;
           if (arr.length > maxAllowedItems) {
             outObj.totalCount = arr.length;
-            outObj[key] = arr.slice(0, maxAllowedItems);
+            bounded = arr.slice(0, maxAllowedItems);
             outObj.truncated = true;
           }
+          if (shouldFence && (key === "matches" || key === "entries")) {
+            bounded = bounded.map((item) => {
+              if (!item || typeof item !== "object") {
+                return typeof item === "string" ? fenceUntrustedContent(item, meta) : item;
+              }
+              const rec = { ...(item as Record<string, unknown>) };
+              const itemPath = typeof rec.path === "string" ? rec.path : metaPath;
+              if (typeof rec.text === "string" && rec.text.length > 0) {
+                rec.text = fenceUntrustedContent(rec.text, {
+                  source: metaSource || "search_files",
+                  path: itemPath
+                });
+              }
+              if (typeof rec.target === "string" && rec.target.length > 0) {
+                rec.target = fenceUntrustedContent(rec.target, {
+                  source: metaSource || "list_directory",
+                  path: typeof rec.name === "string" ? rec.name : metaPath
+                });
+              }
+              if (typeof rec.path === "string") {
+                rec.path = neutralizeFenceTags(rec.path);
+              }
+              if (typeof rec.name === "string") {
+                rec.name = neutralizeFenceTags(rec.name);
+              }
+              return rec;
+            });
+          }
+          outObj[key] = bounded;
         }
       }
     } else if (Array.isArray(output)) {
@@ -172,6 +215,23 @@ export function sanitizeToolResultForContext(
       cloned.output = shouldFence
         ? fenceUntrustedContent(str, { source: metaSource, path: metaPath, command: metaCommand })
         : str;
+    }
+
+    if (cloned.error && typeof cloned.error === "object" && !Array.isArray(cloned.error)) {
+      const errObj = cloned.error as Record<string, unknown>;
+      if (typeof errObj.message === "string" && errObj.message.length > 0) {
+        const errBudget = Math.min(2000, Math.max(300, Math.floor(maxChars * 0.25)));
+        let msg = errObj.message;
+        if (msg.length > errBudget) {
+          const head = safeSliceHead(msg, Math.floor(errBudget * 0.65));
+          const tail = safeSliceTail(msg, Math.floor(errBudget * 0.25));
+          msg = `${head}\n... [error truncated: ${msg.length - (head.length + tail.length)} characters omitted] ...\n${tail}`;
+          cloned.truncated = true;
+        }
+        errObj.message = shouldFence
+          ? fenceUntrustedContent(msg, { source: metaSource || "tool_error", path: metaPath })
+          : msg;
+      }
     }
 
     const prunedJson = safeJsonStringify(cloned);

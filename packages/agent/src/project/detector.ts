@@ -195,7 +195,14 @@ export class ProjectDetector {
       frameworkVersion = allDeps["astro"] || null;
     }
 
-    return { framework, frameworks, frameworkVersion };
+    const sanitizeVersion = (raw: string | null): string | null => {
+      if (!raw) return null;
+      // eslint-disable-next-line no-control-regex
+      const cleaned = raw.replace(/[\x00-\x1f\x7f\u0080-\u009f]/g, " ").trim();
+      return cleaned.length > 128 ? cleaned.slice(0, 128) : cleaned;
+    };
+
+    return { framework, frameworks, frameworkVersion: sanitizeVersion(frameworkVersion) };
   }
 
   private detectProjectType(framework: FrameworkType, packageJson?: PackageJsonData): ProjectType {
