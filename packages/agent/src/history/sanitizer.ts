@@ -2,24 +2,39 @@ import type { DurableRunRecord } from "./types.js";
 
 const SECRET_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
   {
-    // OpenAI API keys
-    pattern: /sk-[a-zA-Z0-9_-]{20,}/g,
+    // OpenAI / Anthropic / Sarvam API keys
+    pattern: /\b(?:sk-ant-|sk-|sk_)[a-zA-Z0-9_-]{16,}\b/g,
+    replacement: "[REDACTED_API_KEY]"
+  },
+  {
+    // NVIDIA NIM / NGC API keys
+    pattern: /\bnvapi-[a-zA-Z0-9_-]{10,}\b/g,
     replacement: "[REDACTED_API_KEY]"
   },
   {
     // Gemini API keys
-    pattern: /AIza[0-9A-Za-z_-]{35}/g,
+    pattern: /\bAIza[0-9A-Za-z_-]{20,}\b/g,
     replacement: "[REDACTED_API_KEY]"
   },
   {
     // GitHub personal/app tokens
-    pattern: /(?:ghp|gho|ghu|ghs|ghr)_[a-zA-Z0-9]{20,}/g,
+    pattern: /\b(?:ghp|gho|ghu|ghs|ghr)_[a-zA-Z0-9]{20,}\b/g,
     replacement: "[REDACTED_TOKEN]"
   },
   {
     // Bearer tokens
-    pattern: /Bearer\s+[a-zA-Z0-9_.-]{16,}/gi,
+    pattern: /\bBearer\s+[a-zA-Z0-9_.-]{16,}\b/gi,
     replacement: "Bearer [REDACTED_TOKEN]"
+  },
+  {
+    // URL query string API keys
+    pattern: /([?&]key=)[^&\s"']+/gi,
+    replacement: "$1[REDACTED_API_KEY]"
+  },
+  {
+    // Embedded URL user:pass credentials
+    pattern: /(https?:\/\/)([^:@/\s]+):([^@/\s]+)@/gi,
+    replacement: "$1[REDACTED_CREDENTIALS]@"
   },
   {
     // RSA / OpenSSH / EC private keys
@@ -28,13 +43,13 @@ const SECRET_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
   },
   {
     // AWS Access Key IDs
-    pattern: /AKIA[0-9A-Z]{16}/g,
+    pattern: /\bAKIA[0-9A-Z]{16}\b/g,
     replacement: "[REDACTED_API_KEY]"
   },
   {
-    // Generic API Key / Token / Secret / Password in assignment or env var format
+    // Generic API Key / Token / Secret / Password / FE_* provider key assignments
     pattern:
-      /(?:OPENAI_API_KEY|GEMINI_API_KEY|ANTHROPIC_API_KEY|DEEPSEEK_API_KEY|GROQ_API_KEY|GITHUB_TOKEN|AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID|SECRET_KEY|API_KEY|PASSWORD|PASS|TOKEN)\s*[:=]\s*[^\s,;"']+/gi,
+      /(?:OPENAI_API_KEY|OPENAI_COMPATIBLE_API_KEY|GEMINI_API_KEY|ANTHROPIC_API_KEY|SARVAM_API_KEY|DEEPSEEK_API_KEY|GROQ_API_KEY|GITHUB_TOKEN|AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID|FE_[A-Z0-9_]*(?:API_KEY|TOKEN|SECRET|KEY)|SECRET_KEY|API_KEY|AUTHORIZATION|ACCESS_TOKEN|PASSWORD|PASS|TOKEN)\s*[:=]\s*["']?[^\s,;"']+/gi,
     replacement: "[REDACTED_ENV_VAR]"
   }
 ];

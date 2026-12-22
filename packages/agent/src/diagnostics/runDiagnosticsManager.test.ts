@@ -223,4 +223,30 @@ describe("DefaultRunDiagnosticsManager — Phase 5M", () => {
       await rm(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("redacts secrets from failureReason, cancellationReason, riskReasons, and events", () => {
+    const manager = new DefaultRunDiagnosticsManager();
+    manager.startRun({
+      runId: "run-diag-redact",
+      cwd: "/repo",
+      userRequest: "Deploy",
+      riskReasons: ["Found sk_live_1234567890abcdef and https://admin:pw@internal.local/v1"]
+    });
+    manager.recordEvent("run-diag-redact", {
+      type: "text",
+      content: "Failed with nvapi-secretkey123456 and ?key=secretval"
+    });
+    const summary = manager.completeRun(
+      "run-diag-redact",
+      "failed",
+      "Error using SARVAM_API_KEY=sk_sarvam_abcdef1234567890"
+    );
+
+    expect(summary?.riskReasons[0]).not.toContain("sk_live_1234567890abcdef");
+    expect(summary?.riskReasons[0]).not.toContain("admin:pw");
+    expect(summary?.failureReason).not.toContain("sk_sarvam_abcdef1234567890");
+    const events = manager.getRunEvents("run-diag-redact");
+    expect(JSON.stringify(events)).not.toContain("nvapi-secretkey123456");
+    expect(JSON.stringify(events)).not.toContain("secretval");
+  });
 });

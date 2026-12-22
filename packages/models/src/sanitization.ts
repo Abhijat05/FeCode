@@ -112,5 +112,14 @@ export function sanitizeBaseUrl(raw?: string | null): string | undefined {
   // Strip trailing slashes while preserving root http://localhost/ -> http://localhost
   url = url.replace(/\/+$/, "");
 
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+
   return url;
 }

@@ -2,6 +2,7 @@ import type { AgentEvent } from "../index.js";
 import type { AgentRunTransition } from "../run/types.js";
 import type { TaskRiskLevel } from "../policy/types.js";
 import type { TokenUsage } from "@fecode/models";
+import { sanitizeHistoryString, sanitizeObject } from "../history/sanitizer.js";
 import type {
   FallbackDiagnosticRecord,
   ModelRequestDiagnosticRecord,
@@ -12,11 +13,7 @@ import type {
 } from "./types.js";
 
 function sanitizeString(str: string): string {
-  // Scrub typical secret patterns if present
-  return str
-    .replace(/(?:sk-[a-zA-Z0-9_-]{20,})/g, "[REDACTED_API_KEY]")
-    .replace(/(?:AIza[0-9A-Za-z-_]{30,})/g, "[REDACTED_API_KEY]")
-    .replace(/(?:ghp_[a-zA-Z0-9]{20,})/g, "[REDACTED_TOKEN]");
+  return sanitizeHistoryString(str);
 }
 
 export class DefaultRunDiagnosticsManager implements RunDiagnosticsManager {
@@ -70,7 +67,9 @@ export class DefaultRunDiagnosticsManager implements RunDiagnosticsManager {
       userRequestSummary: sanitizeString((params.userRequest ?? "").slice(0, 300)),
       activeSkills: params.activeSkills ? [...params.activeSkills] : [],
       initialRiskLevel: params.riskLevel || "low",
-      riskReasons: params.riskReasons ? [...params.riskReasons] : [],
+      riskReasons: params.riskReasons
+        ? params.riskReasons.map((r) => sanitizeString(r))
+        : [],
       requiresCheckpoint: Boolean(params.requiresCheckpoint),
       requiresExplicitApproval: Boolean(params.requiresExplicitApproval),
       checkpointId: params.checkpointId,
@@ -135,12 +134,16 @@ export class DefaultRunDiagnosticsManager implements RunDiagnosticsManager {
     summary.replanCount = plan.replanCount;
     summary.parentPlanId = plan.parentPlanId;
     summary.replanDepth = plan.replanDepth;
-    summary.replanReason = plan.replanReason;
+    summary.replanReason = plan.replanReason
+      ? sanitizeString(plan.replanReason)
+      : undefined;
     if (plan.parentPlanId && !summary.replanTimestamp) {
       summary.replanTimestamp = Date.now();
     }
-    summary.planInvalidationReason = plan.invalidationReason;
-    summary.planSummary = plan.objective;
+    summary.planInvalidationReason = plan.invalidationReason
+      ? sanitizeString(plan.invalidationReason)
+      : undefined;
+    summary.planSummary = plan.objective ? sanitizeString(plan.objective) : "";
   }
 
   public updatePlanStep(
@@ -741,7 +744,7 @@ export class DefaultRunDiagnosticsManager implements RunDiagnosticsManager {
       record.success = success;
       record.recoveredFiles = recoveredFiles ? [...recoveredFiles] : [];
       record.preservedFiles = preservedFiles ? [...preservedFiles] : [];
-      record.error = error;
+      record.error = error ? sanitizeString(error) : undefined;
     }
   }
 
@@ -794,10 +797,14 @@ export class DefaultRunDiagnosticsManager implements RunDiagnosticsManager {
     summary.finalStatus = status;
 
     if (status === "failed") {
-      summary.failureReason = failureReason;
+      summary.failureReason = failureReason
+        ? sanitizeString(failureReason)
+        : undefined;
       summary.failureCode = failureCode;
     } else if (status === "cancelled") {
-      summary.cancellationReason = failureReason || "User cancelled";
+      summary.cancellationReason = failureReason
+        ? sanitizeString(failureReason)
+        : "User cancelled";
     }
 
     return this.getRunSummary(runId);
@@ -823,7 +830,7 @@ export class DefaultRunDiagnosticsManager implements RunDiagnosticsManager {
       }
     }
 
-    events.push(JSON.parse(JSON.stringify(event)));
+    events.push(sanitizeObject(JSON.parse(JSON.stringify(event)) as AgentEvent));
   }
 
   public getRunSummary(runId: string): RunSummary | undefined {

@@ -214,4 +214,43 @@ describe("DefaultSessionStore — Phase 5B", () => {
       })
     ).rejects.toThrow("Invalid sessionId");
   });
+
+  it("redacts secrets in completedTaskSummaries and extended key patterns on save", async () => {
+    await store.save({
+      version: 1,
+      sessionId: "secret-summary-sess",
+      workingDirectory: "/test",
+      provider: "sarvam",
+      model: "sarvam-105b",
+      startedAt: "",
+      updatedAt: "",
+      taskCount: 1,
+      status: "completed",
+      completedTaskSummaries: [
+        {
+          taskId: "t1",
+          request: "Configured nvapi-abcdefghij123456 and https://user:topsecret@api.example.com/v1?key=AIzaSySecret1234567890abcdef",
+          status: "completed",
+          completedFiles: [],
+          verifiedCommands: [],
+          completedRequirements: [],
+          remainingRequirements: [],
+          blockedReason: "SARVAM_API_KEY=sk_sarvam_1234567890abcdef"
+        }
+      ],
+      messages: [
+        {
+          role: "user",
+          content: "SARVAM_API_KEY=sk_sarvam_1234567890abcdef"
+        }
+      ]
+    });
+
+    const loaded = await store.load("secret-summary-sess");
+    expect(loaded.completedTaskSummaries[0].request).not.toContain("nvapi-abcdefghij123456");
+    expect(loaded.completedTaskSummaries[0].request).not.toContain("user:topsecret");
+    expect(loaded.completedTaskSummaries[0].request).not.toContain("AIzaSySecret1234567890abcdef");
+    expect(loaded.completedTaskSummaries[0].blockedReason).not.toContain("sk_sarvam_1234567890abcdef");
+    expect(loaded.messages[0].content).not.toContain("sk_sarvam_1234567890abcdef");
+  });
 });

@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getDefaultSessionsDir } from "./pathResolver.js";
-import { sanitizeMessages } from "./sanitizer.js";
+import { sanitizeMessages, sanitizeSessionValue } from "./sanitizer.js";
 import type {
   PersistedSessionData,
   SessionStore,
@@ -31,11 +31,15 @@ export class DefaultSessionStore implements SessionStore {
     }
 
     const sanitizedMessages = sanitizeMessages(session.messages || []);
+    const sanitizedSummaries = sanitizeSessionValue(
+      session.completedTaskSummaries || []
+    );
     const sanitizedData: PersistedSessionData = {
       ...session,
       version: 1,
       startedAt: session.startedAt || new Date().toISOString(),
       updatedAt: session.updatedAt || new Date().toISOString(),
+      completedTaskSummaries: sanitizedSummaries,
       messages: sanitizedMessages
     };
 

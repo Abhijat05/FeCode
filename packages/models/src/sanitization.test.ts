@@ -91,4 +91,10 @@ describe("sanitizeBaseUrl", () => {
       "http://localhost:11434/v1"
     );
   });
+
+  it("rejects non-HTTP(S) schemes", () => {
+    expect(sanitizeBaseUrl("javascript:alert(1)")).toBeUndefined();
+    expect(sanitizeBaseUrl("file:///etc/passwd")).toBeUndefined();
+    expect(sanitizeBaseUrl("ftp://example.com")).toBeUndefined();
+  });
 });
