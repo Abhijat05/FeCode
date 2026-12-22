@@ -118,10 +118,10 @@ jobs:
       id-token: write
 
     steps:
-      - name: Setup Node.js 22 for npm publishing
+      - name: Setup Node.js 24 for npm OIDC publishing
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Download verified release artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -146,13 +146,16 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           IS_PRERELEASE: ${{ needs.verify.outputs.is_prerelease }}
         run: |
-          (cd release-artifacts && sha256sum -c SHA256SUMS.txt)
-          TARBALL="$(ls release-artifacts/*.tgz | head -n 1)"
-          DIST_TAG="latest"
-          if [ "$IS_PRERELEASE" = "true" ]; then
-            DIST_TAG="next"
-          fi
-          npm publish "$TARBALL" --tag "$DIST_TAG" --provenance --access public
+          (
+            cd release-artifacts
+            sha256sum -c SHA256SUMS.txt
+            TARBALL="$(ls *.tgz | head -n 1)"
+            DIST_TAG="latest"
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              DIST_TAG="next"
+            fi
+            npm publish "./$TARBALL" --tag "$DIST_TAG" --provenance --access public
+          )
 
   github-release:
     name: Create GitHub Release
