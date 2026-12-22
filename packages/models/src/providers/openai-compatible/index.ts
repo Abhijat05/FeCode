@@ -54,31 +54,36 @@ export class OpenAICompatibleModelProvider implements ModelProvider {
   public readonly capabilities: ModelCapabilities;
 
   constructor(options: OpenAICompatibleProviderOptions = {}) {
-    const rawBaseUrl = sanitizeBaseUrl(
+    const candidateBaseUrl =
       options.baseUrl ||
       process.env.OPENAI_BASE_URL ||
-      process.env.FE_OPENAI_BASE_URL
-    );
+      process.env.FE_OPENAI_BASE_URL;
+    const rawBaseUrl = sanitizeBaseUrl(candidateBaseUrl);
 
     if (!rawBaseUrl) {
-      throw new Error(
-        "OpenAI-compatible provider requires a base URL. Please set OPENAI_BASE_URL."
-      );
-    }
-
-    try {
-      const parsedUrl = new URL(rawBaseUrl);
-      if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      const trimmedCandidate =
+        typeof candidateBaseUrl === "string" ? candidateBaseUrl.trim() : "";
+      if (!trimmedCandidate) {
         throw new Error(
-          `OpenAI-compatible provider received an invalid base URL: "${rawBaseUrl}". It must be an HTTP or HTTPS URL.`
+          "OpenAI-compatible provider requires a base URL. Please set OPENAI_BASE_URL."
         );
       }
-    } catch (err: unknown) {
-      if (err instanceof Error && err.message.includes("It must be an HTTP")) {
-        throw err;
+
+      try {
+        const parsedUrl = new URL(trimmedCandidate);
+        if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+          throw new Error(
+            `OpenAI-compatible provider received an invalid base URL: "${trimmedCandidate}". It must be an HTTP or HTTPS URL.`
+          );
+        }
+      } catch (err: unknown) {
+        if (err instanceof Error && err.message.includes("It must be an HTTP")) {
+          throw err;
+        }
       }
+
       throw new Error(
-        `OpenAI-compatible provider received an invalid base URL: "${rawBaseUrl}".`
+        `OpenAI-compatible provider received an invalid base URL: "${trimmedCandidate}".`
       );
     }
     this.baseUrl = rawBaseUrl;

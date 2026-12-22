@@ -44,6 +44,7 @@ import {
   ModalChoicePrompt
 } from "./index.js";
 import type { CommandDef } from "../commands.js";
+import { CLI_VERSION_DISPLAY } from "../version.js";
 import { getRiskColor } from "./toolBadgingUtils.js";
 
 describe("ThinkingBlock", () => {
@@ -1810,7 +1811,7 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
         />
       );
       const frame = lastFrame() ?? "";
-      expect(frame).toContain("v1.2.1");
+      expect(frame).toContain(CLI_VERSION_DISPLAY);
     });
   });
 });

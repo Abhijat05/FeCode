@@ -16,6 +16,7 @@ import {
   type SessionStore
 } from "@fecode/agent";
 import { App } from "./App.js";
+import { CLI_VERSION_DISPLAY } from "./version.js";
 import { InteractiveApprovalResolver } from "./approvalResolver.js";
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -81,7 +82,7 @@ describe("CLI App Component", () => {
     const output = lastFrame();
     expect(output).toContain("FeCode");
     expect(output).toContain("/test/dir");
-    expect(output).toContain("v1.2.1");
+    expect(output).toContain(CLI_VERSION_DISPLAY);
     expect(output).toContain("❯");
   });
 

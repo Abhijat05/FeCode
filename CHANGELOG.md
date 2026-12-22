@@ -4,6 +4,28 @@ All notable changes to FeCode are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2] - 2026-12-22
+
+### Security & Hardening
+- **Approval & Planning Integrity**:
+  - Bound approval decisions and `resolveApproval` to request IDs, displayed full tool arguments in approval prompts, normalized string tool arguments, and pinned pre-image content hashes across approvals.
+  - Enforced target binding and fail-closed approval gates across planning handoff, verification, and continuation.
+- **Filesystem, Git & Secret Protection**:
+  - Hardened path canonicalization, hardlink checks, file locking, atomic writes, git symlink lock resolution, and confined repair/emergency snapshot writes.
+  - Restricted secret file searches, required approval for secret reads, expanded secret redaction, scrubbed provider secrets, and enforced private storage ownership checks.
+- **Execution, MCP & Terminal Safety**:
+  - Hardened MCP startup, dotenv loading, Windows command execution, POSIX process group isolation, task log security, and HTTP URL scheme validation.
+  - Fenced untrusted workspace metadata, hardened tool result sanitization, stripped hostile terminal escape sequences, sanitized notifications, and hardened bracketed paste handling.
+
+### Fixed & Improved
+- **Provider Reliability & Streaming**:
+  - Isolated API keys and base URLs across fallback providers, prioritized auth errors in fallback classification, removed nested retries, and improved model telemetry and streaming responsiveness.
+  - Deduplicated tool dispatch and resolved Ink viewport overflow, duplicate approval UI rendering, and layout wrapping.
+- **CI/CD & Release Automation**:
+  - Added `.github/workflows/release.yml` and `scripts/ci/check-release-integrity.mjs` with SHA-pinned GitHub Actions, tarball checksum verification, and OIDC Trusted Publishing support.
+
+---
+
 ## [1.2.1] - 2026-12-13
 
 ### Added
