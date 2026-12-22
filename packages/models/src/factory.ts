@@ -57,6 +57,8 @@ export function createModelProvider(config: ModelConfig): ModelProvider {
   }
 }
 
+const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
+
 export interface FallbackConfigOptions {
   primaryProvider: string;
   primaryModel?: string;
@@ -68,6 +70,7 @@ export interface FallbackConfigOptions {
   sarvamApiKey?: string;
   ollamaBaseUrl?: string;
   openaiBaseUrl?: string;
+  openaiCompatibleBaseUrl?: string;
   sarvamBaseUrl?: string;
   maxRetriesPerProvider?: number;
   maxTotalFallbackSwitches?: number;
@@ -84,8 +87,7 @@ export function createConfiguredFallbackChain(
   const openaiCompatibleKey =
     options.openaiCompatibleApiKey ||
     process.env.OPENAI_COMPATIBLE_API_KEY ||
-    process.env.FE_OPENAI_COMPATIBLE_API_KEY ||
-    openaiKey;
+    process.env.FE_OPENAI_COMPATIBLE_API_KEY;
   const anthropicKey =
     options.anthropicApiKey ||
     process.env.ANTHROPIC_API_KEY ||
@@ -95,7 +97,8 @@ export function createConfiguredFallbackChain(
     process.env.SARVAM_API_KEY ||
     process.env.FE_SARVAM_API_KEY;
   const ollamaUrl = options.ollamaBaseUrl || process.env.OLLAMA_BASE_URL || "http://localhost:11434/v1";
-  const openaiUrl =
+  const openaiCompatibleUrl =
+    options.openaiCompatibleBaseUrl ||
     options.openaiBaseUrl ||
     process.env.OPENAI_BASE_URL ||
     process.env.FE_OPENAI_BASE_URL;
@@ -126,10 +129,12 @@ export function createConfiguredFallbackChain(
     primaryName === "ollama"
       ? ollamaUrl
       : primaryName === "openai-compatible"
-        ? openaiUrl
+        ? openaiCompatibleUrl
         : primaryName === "sarvam"
           ? sarvamUrl
-          : undefined;
+          : primaryName === "openai"
+            ? options.openaiBaseUrl
+            : undefined;
 
   const primaryProvider = createModelProvider({
     provider: primaryName,
@@ -169,17 +174,18 @@ export function createConfiguredFallbackChain(
         candidates.push({
           provider: new OpenAIModelProvider({
             apiKey: openaiKey,
-            model: "gpt-4o"
+            model: "gpt-4o",
+            baseURL: DEFAULT_OPENAI_BASE_URL
           }),
           maxRetries: options.maxRetriesPerProvider ?? 1
         });
         addedProviders.add(name);
       }
     } else if (name === "openai-compatible") {
-      if (openaiCompatibleKey && openaiUrl) {
+      if (openaiCompatibleKey && openaiCompatibleUrl) {
         candidates.push({
           provider: new OpenAICompatibleModelProvider({
-            baseUrl: openaiUrl,
+            baseUrl: openaiCompatibleUrl,
             apiKey: openaiCompatibleKey,
             model: options.primaryModel || process.env.FE_MODEL || "deepseek-ai/deepseek-v4.1-flash"
           }),

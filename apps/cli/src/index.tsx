@@ -318,14 +318,28 @@ Interactive Commands (inside TUI):
             primaryProvider: providerName,
             primaryModel: modelName,
             fallbackProviders: config.fallback.providers,
-            geminiApiKey: apiKey || config.geminiApiKey,
-            openaiApiKey: apiKey || config.openaiApiKey,
-            openaiCompatibleApiKey: apiKey || config.openaiCompatibleApiKey,
-            anthropicApiKey: apiKey || config.anthropicApiKey,
-            sarvamApiKey: apiKey || config.sarvamApiKey,
-            ollamaBaseUrl: baseUrl || config.ollamaBaseUrl,
-            openaiBaseUrl: baseUrl || config.openaiBaseUrl,
-            sarvamBaseUrl: baseUrl || config.sarvamBaseUrl,
+            geminiApiKey:
+              providerName === "gemini" ? apiKey || config.geminiApiKey : config.geminiApiKey,
+            openaiApiKey:
+              providerName === "openai" ? apiKey || config.openaiApiKey : config.openaiApiKey,
+            openaiCompatibleApiKey:
+              providerName === "openai-compatible"
+                ? apiKey || config.openaiCompatibleApiKey
+                : config.openaiCompatibleApiKey,
+            anthropicApiKey:
+              providerName === "anthropic"
+                ? apiKey || config.anthropicApiKey
+                : config.anthropicApiKey,
+            sarvamApiKey:
+              providerName === "sarvam" ? apiKey || config.sarvamApiKey : config.sarvamApiKey,
+            ollamaBaseUrl:
+              providerName === "ollama" ? baseUrl || config.ollamaBaseUrl : config.ollamaBaseUrl,
+            openaiBaseUrl:
+              providerName === "openai" || providerName === "openai-compatible"
+                ? baseUrl || config.openaiBaseUrl
+                : config.openaiBaseUrl,
+            sarvamBaseUrl:
+              providerName === "sarvam" ? baseUrl || config.sarvamBaseUrl : config.sarvamBaseUrl,
             maxRetriesPerProvider: config.fallback.maxRetriesPerProvider,
             maxTotalFallbackSwitches: config.fallback.maxTotalFallbackSwitches
           })

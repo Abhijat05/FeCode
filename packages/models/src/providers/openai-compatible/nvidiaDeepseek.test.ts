@@ -281,7 +281,7 @@ describe("NVIDIA OpenAI-Compatible DeepSeek Integration", () => {
       primaryProvider: "openai-compatible",
       primaryModel: DEEPSEEK_MODEL,
       openaiBaseUrl: NVIDIA_BASE_URL,
-      openaiApiKey: MOCK_NVIDIA_KEY,
+      openaiCompatibleApiKey: MOCK_NVIDIA_KEY,
       fallbackProviders: ["openai"]
     });
 
@@ -337,7 +337,7 @@ describe("NVIDIA OpenAI-Compatible DeepSeek Integration", () => {
       primaryProvider: "openai-compatible",
       primaryModel: DEEPSEEK_MODEL,
       openaiBaseUrl: NVIDIA_BASE_URL,
-      openaiApiKey: MOCK_NVIDIA_KEY,
+      openaiCompatibleApiKey: MOCK_NVIDIA_KEY,
       fallbackProviders: ["openai"]
     });
 

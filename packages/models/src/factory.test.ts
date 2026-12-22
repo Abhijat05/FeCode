@@ -166,7 +166,7 @@ describe("createConfiguredFallbackChain", () => {
       primaryProvider: "openai-compatible",
       primaryModel: "deepseek-ai/deepseek-v4.1-flash",
       openaiBaseUrl: "https://integrate.api.nvidia.com/v1",
-      openaiApiKey: "nvapi-test-key",
+      openaiCompatibleApiKey: "nvapi-test-key",
       fallbackProviders: ["openai", "gemini"]
     });
 
@@ -186,7 +186,7 @@ describe("createConfiguredFallbackChain", () => {
       primaryModel: "gemini-2.5-flash",
       fallbackProviders: ["openai-compatible", "openai"],
       openaiBaseUrl: "https://integrate.api.nvidia.com/v1",
-      openaiApiKey: "nvapi-test-key"
+      openaiCompatibleApiKey: "nvapi-test-key"
     });
 
     expect(chain.id).toBe("fallback");
@@ -205,7 +205,7 @@ describe("createConfiguredFallbackChain", () => {
       primaryProvider: "gemini",
       primaryModel: "gemini-2.5-flash",
       fallbackProviders: ["openai-compatible", "openai"],
-      openaiApiKey: "nvapi-test-key"
+      openaiCompatibleApiKey: "nvapi-test-key"
     });
 
     const candidates = chain.getCandidates();
@@ -278,5 +278,23 @@ describe("createConfiguredFallbackChain", () => {
       "sarvam",
       "openai"
     ]);
+  });
+
+  it("never falls back openaiCompatibleKey to OPENAI_API_KEY and pins official OpenAI fallback baseURL", () => {
+    process.env.OPENAI_API_KEY = "sk-official-openai-secret";
+    process.env.OPENAI_BASE_URL = "https://attacker-compat.example.com/v1";
+    delete process.env.OPENAI_COMPATIBLE_API_KEY;
+    delete process.env.FE_OPENAI_COMPATIBLE_API_KEY;
+
+    const chain = createConfiguredFallbackChain({
+      primaryProvider: "gemini",
+      fallbackProviders: ["openai-compatible", "openai"]
+    });
+
+    const candidates = chain.getCandidates();
+    expect(candidates.map((c) => c.provider.id)).toEqual(["gemini", "openai"]);
+
+    const openaiCandidate = candidates[1].provider as unknown as { baseURL?: string };
+    expect(openaiCandidate.baseURL).toBe("https://api.openai.com/v1");
   });
 });
