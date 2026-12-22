@@ -1429,6 +1429,9 @@ export class AgentRuntime implements Agent {
               toolCallsForTurn.push(event.call);
             yield { type: "tool_call", call: event.call };
             if (this.eagerToolDispatch) {
+              if (executedToolCallIds.has(event.call.id)) {
+                continue;
+              }
               if (!assistantMessageForTurn) {
                 assistantMessageForTurn = {
                   role: "assistant",
@@ -1739,6 +1742,7 @@ export class AgentRuntime implements Agent {
           if (executedToolCallIds.has(call.id)) {
             continue;
           }
+          executedToolCallIds.add(call.id);
           hasDispatchedToolsInTurn = true;
           yield* this.dispatchToolCall(call, runId, input);
         }

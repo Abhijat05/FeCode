@@ -385,7 +385,11 @@ export class DefaultProductRuntime implements ProductRuntime {
           this.gitRepository
         );
       } catch {
-        // Fallback to unisolated query
+        // Fail closed rather than widening to an unisolated cross-project query
+        return [];
+      }
+      if (!projectId) {
+        return [];
       }
     }
     return this.agentRuntime.listHistoricalRuns({

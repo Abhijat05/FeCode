@@ -43,7 +43,7 @@ export function notifyTerminal(message: string, options: NotificationOptions = {
   const cleanMessage = Array.from(message)
     .map((ch) => {
       const code = ch.charCodeAt(0);
-      return code < 32 || code === 127 ? " " : ch;
+      return code < 32 || code === 127 || (code >= 0x80 && code <= 0x9f) ? " " : ch;
     })
     .join("")
     .trim();

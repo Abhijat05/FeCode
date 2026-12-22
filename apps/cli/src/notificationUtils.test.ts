@@ -102,5 +102,9 @@ describe("notificationUtils", () => {
 
     notifyTerminal("Hello\r\nWorld\x00!", { stream: mockStream, force: true });
     expect(written).toContain("Hello  World !");
+
+    written = "";
+    notifyTerminal("Safe\x9d52;c;evil\x9cText", { stream: mockStream, force: true });
+    expect(written).toBe("\x1b]9;Safe 52;c;evil Text\x07\x07");
   });
 });

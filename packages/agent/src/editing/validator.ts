@@ -178,7 +178,7 @@ export class SafeEditValidator {
           }
         };
       }
-      if (stats.isDirectory()) {
+      if (!stats.isFile()) {
         return {
           path: filePath,
           targetPath,
@@ -189,7 +189,9 @@ export class SafeEditValidator {
           contentHash: "",
           valid: false,
           error: {
-            message: `Target path is a directory: ${displayPath}`,
+            message: stats.isDirectory()
+              ? `Target path is a directory: ${displayPath}`
+              : `Target path is not a regular file: ${displayPath}`,
             code: "EDIT_INVALID"
           }
         };
@@ -363,7 +365,7 @@ export class SafeEditValidator {
           }
         };
       }
-      if (stats.isDirectory()) {
+      if (!stats.isFile()) {
         return {
           path: filePath,
           targetPath,
@@ -374,7 +376,9 @@ export class SafeEditValidator {
           contentHash: "",
           valid: false,
           error: {
-            message: `Cannot write to path because it is a directory: ${displayPath}`,
+            message: stats.isDirectory()
+              ? `Cannot write to path because it is a directory: ${displayPath}`
+              : `Cannot write to path because it is not a regular file: ${displayPath}`,
             code: "EDIT_INVALID"
           }
         };
@@ -407,6 +411,8 @@ export class SafeEditValidator {
       content
     );
 
+    const preImageHash = fileExists ? createContentHash(originalContent) : "ENOENT";
+
     return {
       path: filePath,
       targetPath,
@@ -414,8 +420,8 @@ export class SafeEditValidator {
       originalContent,
       proposedContent: content,
       diff,
-      contentHash: createContentHash(content),
-      originalContentHash: fileExists ? createContentHash(originalContent) : "ENOENT",
+      contentHash: preImageHash,
+      originalContentHash: preImageHash,
       valid: true
     };
   }

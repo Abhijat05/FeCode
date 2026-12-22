@@ -88,7 +88,15 @@ export async function writeAtomic(
       return;
     }
 
-    await writeFn(tempPath, content, "utf-8");
+    if (options.writeFn) {
+      await writeFn(tempPath, content, "utf-8");
+    } else {
+      await fs.writeFile(tempPath, content, {
+        encoding: "utf-8",
+        flag: "wx",
+        mode: 0o600
+      });
+    }
     tempCreated = true;
 
     if (signal?.aborted) {

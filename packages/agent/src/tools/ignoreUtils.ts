@@ -57,6 +57,16 @@ export function parseGitignoreContent(content: string): GitignoreMatcher {
     const isRooted = glob.startsWith("/");
     if (isRooted) glob = glob.slice(1);
 
+    // Collapse repeated wildcards/globstars and skip pathological multi-globstar rules (ReDoS guard)
+    glob = glob
+      .replace(/\*{3,}/g, "**")
+      .replace(/(?:\*\*\/)+(?=\*\*)/g, "")
+      .replace(/\*\*(?:\/\*\*)+/g, "**");
+    const globstarCount = (glob.match(/\*\*/g) || []).length;
+    if (globstarCount > 4) {
+      continue;
+    }
+
     let regexStr = glob
       .replace(/[.+^${}()|[\]\\]/g, "\\$&")
       .replace(/\*\*/g, "<<GLOBSTAR>>")

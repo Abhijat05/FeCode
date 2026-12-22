@@ -51,4 +51,13 @@ describe("ignoreUtils", () => {
     expect(matcher.isIgnored("important.log", false)).toBe(false); // Negated pattern
     expect(matcher.isIgnored("src/main.ts", false)).toBe(false);
   });
+
+  it("bounds repeated globstar patterns to prevent regex backtracking", () => {
+    const pathological = `${"**/".repeat(25)}foo\n**/*.log\n`;
+    const start = Date.now();
+    const matcher = parseGitignoreContent(pathological);
+    expect(matcher.isIgnored("a/b/c/d/e/f/g/h/i/j/k/bar", false)).toBe(false);
+    expect(matcher.isIgnored("a/b/test.log", false)).toBe(true);
+    expect(Date.now() - start).toBeLessThan(100);
+  });
 });

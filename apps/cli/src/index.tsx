@@ -4,6 +4,7 @@ import { Box, Text, render, useApp, useInput } from "ink";
 import { loadConfig } from "@fecode/shared";
 import { createModelProvider, createConfiguredFallbackChain } from "@fecode/models";
 import * as fs from "fs/promises";
+import * as path from "path";
 import * as readline from "readline";
 import {
   AgentRuntime,
@@ -67,6 +68,39 @@ async function promptWorkspaceMcpTrust(
     const answer = await new Promise<string>((resolve) => {
       rl.question(
         "Connect and run these workspace MCP servers? [y/N]: ",
+        (ans) => resolve(ans)
+      );
+    });
+    const normalized = answer.trim().toLowerCase();
+    return normalized === "y" || normalized === "yes";
+  } finally {
+    rl.close();
+  }
+}
+
+async function promptWorkingDirectoryAdoption(
+  currentCwd: string,
+  targetCwd: string
+): Promise<boolean> {
+  if (!process.stdin.isTTY || process.env.VITEST || process.env.CI_TEST_MODE) {
+    return false;
+  }
+
+  process.stderr.write(
+    `\nResumed session references a different working directory:\n` +
+      `  Current: ${sanitizeTerminalPreview(currentCwd)}\n` +
+      `  Session: ${sanitizeTerminalPreview(targetCwd)}\n`
+  );
+
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stderr
+  });
+
+  try {
+    const answer = await new Promise<string>((resolve) => {
+      rl.question(
+        "Adopt the session's working directory (this determines workspace config & trust)? [y/N]: ",
         (ans) => resolve(ans)
       );
     });
@@ -198,15 +232,27 @@ Interactive Commands (inside TUI):
   if (resumeId) {
     try {
       initialSessionData = await sessionStore.load(resumeId);
-      cwd = initialSessionData.workingDirectory;
+      const sessionCwd = initialSessionData.workingDirectory;
+      if (path.resolve(sessionCwd) !== path.resolve(cwd)) {
+        if (await promptWorkingDirectoryAdoption(cwd, sessionCwd)) {
+          cwd = sessionCwd;
+        }
+      }
     } catch (err: unknown) {
       const historyStore = new DefaultRunHistoryStore();
       const runRecord = await historyStore.getRun(resumeId);
       if (runRecord) {
+        const recordCwd = runRecord.cwd || cwd;
+        let adoptedCwd = cwd;
+        if (path.resolve(recordCwd) !== path.resolve(cwd)) {
+          if (await promptWorkingDirectoryAdoption(cwd, recordCwd)) {
+            adoptedCwd = recordCwd;
+          }
+        }
         initialSessionData = {
           version: 1,
           sessionId: runRecord.runId,
-          workingDirectory: runRecord.cwd || process.cwd(),
+          workingDirectory: adoptedCwd,
           provider: "gemini",
           model: "gemini-2.5-flash",
           startedAt: new Date(runRecord.startedAt).toISOString(),
@@ -218,7 +264,7 @@ Interactive Commands (inside TUI):
           completedTaskSummaries: [],
           messages: []
         };
-        cwd = initialSessionData.workingDirectory;
+        cwd = adoptedCwd;
       } else {
         const msg = err instanceof Error ? err.message : String(err);
         if (

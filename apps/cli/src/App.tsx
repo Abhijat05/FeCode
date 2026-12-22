@@ -2078,10 +2078,10 @@ export const App: React.FC<AppProps> = ({
               agent as {
                 resumeRun: (
                   id: string,
-                  opts?: { cwd: string }
+                  opts?: { cwd: string; approved?: boolean }
                 ) => AsyncIterable<import("@fecode/agent").AgentEvent>;
               }
-            ).resumeRun(pr.runId, { cwd })) {
+            ).resumeRun(pr.runId, { cwd, approved: true })) {
               if (event.type === "text") {
                 setTurns((prev) =>
                   prev.map((t) =>
@@ -2864,12 +2864,18 @@ export const App: React.FC<AppProps> = ({
             }
             const summary =
               SessionHistoryFormatter.formatResumeSummary(sessionData);
+            const pathModule = await import("path");
+            const cwdNotice =
+              pathModule.resolve(sessionData.workingDirectory) !==
+              pathModule.resolve(cwd)
+                ? `\n⚠ Session recorded under '${sessionData.workingDirectory}'; keeping current workspace '${cwd}'.\n`
+                : "";
             setTurns((prev) => [
               ...prev,
               {
                 id: `cmd-${Date.now()}`,
                 prompt: trimmed,
-                response: summary,
+                response: `${summary}${cwdNotice}`,
                 status: "done"
               }
             ]);
