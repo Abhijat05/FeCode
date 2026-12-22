@@ -58,7 +58,13 @@ export async function resolveGitIndexLockPath(cwd: string): Promise<string | nul
       return null;
     }
 
-    const lockPath = path.join(canonicalGitDir, "index.lock");
+    const canonicalLockPath = path.join(canonicalGitDir, "index.lock");
+    const canonicalLockLstat = await fs.lstat(canonicalLockPath).catch(() => null);
+    if (canonicalLockLstat?.isSymbolicLink()) {
+      return null;
+    }
+
+    const lockPath = path.join(candidateGitDir, "index.lock");
     const lockLstat = await fs.lstat(lockPath).catch(() => null);
     if (lockLstat?.isSymbolicLink()) {
       return null;
