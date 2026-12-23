@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { detectMaskedCommandFailure } from "./failureDetector.js";
+import {
+  detectMaskedCommandFailure,
+  isReadOnlyGitInspectCommand
+} from "./failureDetector.js";
 
 describe("detectMaskedCommandFailure", () => {
   it("returns hasMaskedFailure=false for normal successful test outputs", () => {
@@ -86,5 +89,38 @@ Found 1 error in src/index.ts.
     const stdout = "commit abc1234\nAuthor: Dev\n\n    fix fatal: authentication bypass";
     const res = detectMaskedCommandFailure("git log -n 1", stdout, "");
     expect(res.hasMaskedFailure).toBe(false);
+  });
+
+  it("does not falsely flag test or TypeScript failure patterns quoted in git log/show/diff stdout", () => {
+    const stdout = `
+commit def5678
+    fix test failure: FAIL packages/agent/src/foo.test.ts
+    Tests: 1 failed, 12 passed, 13 total
++   // error TS2322: Type 'string' is not assignable
+`;
+    expect(detectMaskedCommandFailure("git --no-pager log -n 5", stdout, "").hasMaskedFailure).toBe(false);
+    expect(detectMaskedCommandFailure("git -C repo show def5678", stdout, "").hasMaskedFailure).toBe(false);
+    expect(detectMaskedCommandFailure("git diff HEAD~1", stdout, "").hasMaskedFailure).toBe(false);
+  });
+
+  it("still detects git/system errors in stderr even for git log/show commands", () => {
+    const res = detectMaskedCommandFailure("git log -n 5", "", "fatal: bad default revision 'HEAD'");
+    expect(res.hasMaskedFailure).toBe(true);
+    expect(res.reason).toContain("Git fatal error");
+  });
+
+  it("classifies read-only git inspection commands safely without matching mutating commands", () => {
+    expect(isReadOnlyGitInspectCommand("git log -n 10")).toBe(true);
+    expect(isReadOnlyGitInspectCommand("git --no-pager show HEAD")).toBe(true);
+    expect(isReadOnlyGitInspectCommand("git -C apps/cli diff HEAD~1")).toBe(true);
+    expect(isReadOnlyGitInspectCommand("git status")).toBe(true);
+    expect(isReadOnlyGitInspectCommand("git branch -a")).toBe(true);
+    expect(isReadOnlyGitInspectCommand("git tag --list")).toBe(true);
+
+    expect(isReadOnlyGitInspectCommand("npm test")).toBe(false);
+    expect(isReadOnlyGitInspectCommand("git commit -m fix")).toBe(false);
+    expect(isReadOnlyGitInspectCommand("git checkout main")).toBe(false);
+    expect(isReadOnlyGitInspectCommand("git branch -D old")).toBe(false);
+    expect(isReadOnlyGitInspectCommand("git diff --output=out.patch")).toBe(false);
   });
 });

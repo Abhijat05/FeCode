@@ -1,7 +1,126 @@
+import { tokenizeCommand } from "./policy.js";
+
 export interface MaskedFailureDetection {
   hasMaskedFailure: boolean;
   reason?: string;
   matchedPattern?: string;
+}
+
+const GIT_GLOBAL_FLAGS_WITH_VALUE = new Set([
+  "-c",
+  "-C",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--exec-path",
+  "--config-env"
+]);
+
+const READ_ONLY_GIT_INSPECT_SUBCOMMANDS = new Set([
+  "log",
+  "show",
+  "diff",
+  "status",
+  "blame",
+  "shortlog",
+  "reflog",
+  "rev-parse",
+  "describe",
+  "ls-files",
+  "ls-tree",
+  "cat-file",
+  "grep",
+  "name-rev",
+  "rev-list",
+  "merge-base"
+]);
+
+const GIT_STDOUT_LOG_SUBCOMMANDS = new Set([
+  "log",
+  "show",
+  "diff",
+  "blame",
+  "shortlog",
+  "reflog",
+  "grep",
+  "rev-list"
+]);
+
+const READ_ONLY_GIT_BRANCH_FLAGS = new Set([
+  "-a",
+  "--all",
+  "-r",
+  "--remotes",
+  "-l",
+  "--list",
+  "--show-current",
+  "-v",
+  "-vv",
+  "--merged",
+  "--no-merged",
+  "--contains"
+]);
+
+function parseGitSubcommand(
+  command: string
+): { subcommand: string; args: string[] } | null {
+  const tokens = tokenizeCommand((command || "").trim());
+  if (tokens.length === 0) return null;
+
+  const execName = tokens[0].replace(/\\/g, "/").split("/").pop()?.toLowerCase();
+  if (execName !== "git" && execName !== "git.exe") {
+    return null;
+  }
+
+  let i = 1;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (!token.startsWith("-")) {
+      return {
+        subcommand: token.toLowerCase(),
+        args: tokens.slice(i + 1)
+      };
+    }
+    if (GIT_GLOBAL_FLAGS_WITH_VALUE.has(token)) {
+      i += 2;
+      continue;
+    }
+    i++;
+  }
+
+  return null;
+}
+
+/**
+ * Returns true when a command is a read-only git inspection invocation
+ * (e.g. git log, git show, git diff, git status) rather than a build/test/mutation check.
+ */
+export function isReadOnlyGitInspectCommand(command: string): boolean {
+  const parsed = parseGitSubcommand(command);
+  if (!parsed) return false;
+
+  if (READ_ONLY_GIT_INSPECT_SUBCOMMANDS.has(parsed.subcommand)) {
+    return !parsed.args.some(
+      (arg) => arg === "--output" || arg.startsWith("--output=")
+    );
+  }
+
+  if (parsed.subcommand === "branch") {
+    return (
+      parsed.args.length === 0 ||
+      parsed.args.every((arg) => READ_ONLY_GIT_BRANCH_FLAGS.has(arg))
+    );
+  }
+
+  if (parsed.subcommand === "tag") {
+    return (
+      parsed.args.length === 0 ||
+      parsed.args.every((arg) => arg === "-l" || arg === "--list")
+    );
+  }
+
+  return false;
 }
 
 const TEST_FAILURE_PATTERNS: Array<{ pattern: RegExp; description: string }> = [
@@ -98,8 +217,14 @@ export function detectMaskedCommandFailure(
   stdout: string = "",
   stderr: string = ""
 ): MaskedFailureDetection {
-  const combined = `${stdout}\n${stderr}`;
-  const trimmedCmd = (command || "").trim().toLowerCase();
+  const parsedGit = parseGitSubcommand(command);
+  const isGitInspectStdout = Boolean(
+    parsedGit && GIT_STDOUT_LOG_SUBCOMMANDS.has(parsedGit.subcommand)
+  );
+  // Commit messages, diffs, and git grep output in stdout routinely contain
+  // strings like "FAIL ...", "error TS...", or "fatal:"; inspect only stderr
+  // for read-only git log/show/diff stdout commands.
+  const combined = isGitInspectStdout ? stderr : `${stdout}\n${stderr}`;
 
   // 1. System shell execution errors (file/path not found, command not recognized)
   for (const { pattern, description } of SYSTEM_SHELL_PATTERNS) {
@@ -134,10 +259,9 @@ export function detectMaskedCommandFailure(
     }
   }
 
-  // 4. Git failures (check stderr always; check stdout unless reading commit logs)
-  const isGitLog = trimmedCmd.startsWith("git log") || trimmedCmd.startsWith("git show");
+  // 4. Git failures
   for (const { pattern, description } of GIT_PATTERNS) {
-    if (pattern.test(stderr) || (!isGitLog && pattern.test(stdout))) {
+    if (pattern.test(combined)) {
       return {
         hasMaskedFailure: true,
         reason: description,

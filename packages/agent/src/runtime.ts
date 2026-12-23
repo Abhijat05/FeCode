@@ -40,6 +40,7 @@ import type { ProductRuntime } from "./product/types.js";
 import { DefaultProductRuntime } from "./product/productRuntime.js";
 import { DefaultCommandPolicy } from "./commands/policy.js";
 import type { CommandPolicy } from "./commands/types.js";
+import { isReadOnlyGitInspectCommand } from "./commands/failureDetector.js";
 
 export type AgentStatus =
   | "idle"
@@ -254,6 +255,8 @@ export class AgentRuntime implements Agent {
   private activeController: AbortController | null = null;
   private lastToolCallKey: string | null = null;
   private consecutiveToolCallCount: number = 0;
+  private haltToolExecutionForRun: boolean = false;
+  private haltToolExecutionReason?: string;
 
   constructor(modelProvider: ModelProvider, options: AgentRuntimeOptions = {}) {
     this.modelProvider = modelProvider;
@@ -1137,6 +1140,8 @@ export class AgentRuntime implements Agent {
     this.completionTracker.setRequest(input.message);
     this.lastToolCallKey = null;
     this.consecutiveToolCallCount = 0;
+    this.haltToolExecutionForRun = false;
+    this.haltToolExecutionReason = undefined;
     this.state.verificationAttempts = 0;
 
     const stateMachine = new DefaultAgentRunStateMachine({
@@ -1349,19 +1354,28 @@ export class AgentRuntime implements Agent {
     let turnCount = 0;
     let emptyToolNudgeSent = false;
     let hasEmittedCompactedNotice = false;
+    let forceFinalResponse = false;
+    let finalSynthesisExecuted = false;
     try {
-      while (turnCount < this.maxTurns) {
-        turnCount++;
+      while (turnCount < this.maxTurns || (forceFinalResponse && !finalSynthesisExecuted)) {
+        const isForcedFinalTurn = forceFinalResponse;
+        if (isForcedFinalTurn) {
+          finalSynthesisExecuted = true;
+        } else {
+          turnCount++;
+        }
         if (this.activeController.signal.aborted) {
           throw new Error("Request aborted");
         }
 
         const registeredTools = this.registry.list();
-        const toolDefinitions = registeredTools.map((t) => ({
-          name: t.name,
-          description: t.description,
-          inputSchema: t.inputSchema
-        }));
+        const toolDefinitions = isForcedFinalTurn
+          ? []
+          : registeredTools.map((t) => ({
+              name: t.name,
+              description: t.description,
+              inputSchema: t.inputSchema
+            }));
 
         const maxContext =
           this.modelProvider.capabilities.maxContextTokens || 32768;
@@ -1428,7 +1442,7 @@ export class AgentRuntime implements Agent {
               }
               toolCallsForTurn.push(event.call);
             yield { type: "tool_call", call: event.call };
-            if (this.eagerToolDispatch) {
+            if (this.eagerToolDispatch && !isForcedFinalTurn) {
               if (executedToolCallIds.has(event.call.id)) {
                 continue;
               }
@@ -1448,9 +1462,13 @@ export class AgentRuntime implements Agent {
                   assistantMessageForTurn.toolCalls.push(event.call);
                 }
               }
-              hasDispatchedToolsInTurn = true;
               executedToolCallIds.add(event.call.id);
-              yield* this.dispatchToolCall(event.call, runId, input);
+              if (this.haltToolExecutionForRun || this.currentRunStateMachine?.isTerminal()) {
+                yield* this.emitHaltedToolResult(event.call);
+              } else {
+                hasDispatchedToolsInTurn = true;
+                yield* this.dispatchToolCall(event.call, runId, input);
+              }
             }
           } else if (event.type === "completed") {
             iterationUsage = event.usage;
@@ -1632,24 +1650,25 @@ export class AgentRuntime implements Agent {
               .trim()
           : "";
 
-        const hasNoContent = !accumulatedText || accumulatedText.trim().length === 0;
+        const hasNoVisibleContent = cleanAssistantContent.length === 0;
+        const effectiveToolCalls = isForcedFinalTurn ? [] : toolCallsForTurn;
 
         if (assistantMessageForTurn) {
           assistantMessageForTurn.content = cleanAssistantContent || undefined;
           assistantMessageForTurn.toolCalls =
-            toolCallsForTurn.length > 0 ? toolCallsForTurn : assistantMessageForTurn.toolCalls;
-        } else if (toolCallsForTurn.length > 0) {
+            effectiveToolCalls.length > 0 ? effectiveToolCalls : assistantMessageForTurn.toolCalls;
+        } else if (effectiveToolCalls.length > 0) {
           this.state.messages.push({
             role: "assistant",
             content: cleanAssistantContent || undefined,
-            toolCalls: toolCallsForTurn
+            toolCalls: effectiveToolCalls
           });
-        } else if (!hasNoContent) {
+        } else if (!hasNoVisibleContent) {
           this.state.messages.push({
             role: "assistant",
             content: cleanAssistantContent
           });
-        } else if (!emptyToolNudgeSent) {
+        } else if (!emptyToolNudgeSent && !isForcedFinalTurn) {
           this.state.messages.push({
             role: "assistant",
             content: "(acknowledged)"
@@ -1667,8 +1686,11 @@ export class AgentRuntime implements Agent {
           });
           continue;
         } else {
-          const fallbackMessage =
-            "I didn't receive a response from the model. Context limits may have been reached or the model returned an empty response. Please try rephrasing your request or narrowing the scope.";
+          const fallbackMessage = isForcedFinalTurn
+            ? this.buildDeterministicStopSummary(
+                this.haltToolExecutionReason || `Maximum turn limit (${this.maxTurns}) reached`
+              )
+            : "I didn't receive a response from the model. Context limits may have been reached or the model returned an empty response. Please try rephrasing your request or narrowing the scope.";
           yield { type: "text", content: fallbackMessage };
           this.state.messages.push({
             role: "assistant",
@@ -1676,7 +1698,7 @@ export class AgentRuntime implements Agent {
           });
         }
 
-        if (toolCallsForTurn.length === 0) {
+        if (effectiveToolCalls.length === 0) {
           if (
             this.currentRunStateMachine &&
             !this.currentRunStateMachine.isTerminal()
@@ -1738,13 +1760,30 @@ export class AgentRuntime implements Agent {
           );
         }
 
-        for (const call of toolCallsForTurn) {
+        for (const call of effectiveToolCalls) {
           if (executedToolCallIds.has(call.id)) {
             continue;
           }
           executedToolCallIds.add(call.id);
+          if (this.haltToolExecutionForRun || this.currentRunStateMachine?.isTerminal()) {
+            yield* this.emitHaltedToolResult(call);
+            continue;
+          }
           hasDispatchedToolsInTurn = true;
           yield* this.dispatchToolCall(call, runId, input);
+        }
+
+        if (this.haltToolExecutionForRun) {
+          forceFinalResponse = true;
+        } else if (turnCount >= this.maxTurns && !forceFinalResponse) {
+          forceFinalResponse = true;
+          this.haltToolExecutionForRun = true;
+          this.haltToolExecutionReason = `Reached maximum turn limit (${this.maxTurns})`;
+          this.completionTracker.recordBlocked(this.haltToolExecutionReason);
+          this.state.messages.push({
+            role: "user",
+            content: `[SYSTEM NOTICE] Maximum turn limit (${this.maxTurns}) reached. Do not call any tools. Summarize your verified findings, modified files, and any unresolved issues clearly for the user.`
+          });
         }
       }
     } catch (err: unknown) {
@@ -1839,6 +1878,41 @@ export class AgentRuntime implements Agent {
   }
 
 
+  private async *emitHaltedToolResult(call: ToolCall): AsyncGenerator<AgentEvent> {
+    const reason =
+      this.haltToolExecutionReason ||
+      "Run reached a stopping condition; skipping further tool calls.";
+    const haltedResult: ToolResult = {
+      success: false,
+      error: {
+        code: "EXECUTION_HALTED",
+        message: `${reason} Provide a concise final answer based on gathered evidence.`
+      }
+    };
+    yield { type: "tool_result", result: haltedResult, callId: call.id };
+    this.state.messages.push({
+      role: "tool",
+      toolCallId: call.id,
+      name: call.name,
+      content: sanitizeToolResultForContext(haltedResult, { source: call.name })
+    });
+  }
+
+  private buildDeterministicStopSummary(reason: string): string {
+    const summary = this.completionTracker.getSummary();
+    const parts: string[] = [`Stopped: ${reason}.`];
+    if (summary.completedFiles.length > 0) {
+      parts.push(`Modified files: ${summary.completedFiles.join(", ")}.`);
+    }
+    if (summary.verifiedCommands.length > 0) {
+      parts.push(`Passed commands: ${summary.verifiedCommands.join(", ")}.`);
+    }
+    if (summary.failedCommands && summary.failedCommands.length > 0) {
+      parts.push(`Failed commands: ${summary.failedCommands.join(", ")}.`);
+    }
+    return parts.join(" ");
+  }
+
   private async *dispatchToolCall(
     call: ToolCall,
     runId: string,
@@ -1854,10 +1928,14 @@ export class AgentRuntime implements Agent {
       );
     }
     if (
-      this.currentRunStateMachine?.isTerminal() ||
-      this.activeController?.signal.aborted
+      this.activeController?.signal.aborted ||
+      this.currentRunStateMachine?.getState() === "cancelled"
     ) {
       throw new Error("Request aborted");
+    }
+    if (this.haltToolExecutionForRun || this.currentRunStateMachine?.isTerminal()) {
+      yield* this.emitHaltedToolResult(call);
+      return;
     }
 
     // Normalize string tool arguments once upfront so policy assessment, checkpoints,
@@ -2383,96 +2461,114 @@ export class AgentRuntime implements Agent {
     // Check if this was a command execution
     if (call.name === "execute_command") {
       const cmdOutput = result.output as CommandResult | undefined;
-      const isFailure =
-        !result.success ||
-        (cmdOutput && cmdOutput.exitCode !== 0) ||
-        Boolean(cmdOutput && cmdOutput.timedOut);
-
       const cmd = (call.arguments as { command?: string })?.command || "";
-      const exitCode = cmdOutput ? cmdOutput.exitCode : (result.success ? 0 : 1);
-      const timedOut = Boolean(cmdOutput?.timedOut);
-      const succeeded = result.success && exitCode === 0 && !timedOut;
+      const errCode = result.error?.code;
+      const isPreExecutionRejection =
+        !result.success &&
+        (errCode === "INVALID_ARGUMENT" ||
+          errCode === "COMMAND_NOT_ALLOWED" ||
+          errCode === "INVALID_COMMAND" ||
+          errCode === "UNSUPPORTED_SHELL_SYNTAX" ||
+          errCode === "REPEATED_CALL_LOOP");
+      const isNonVerificationCommand =
+        Boolean(cmdOutput?.isDaemon) ||
+        isPreExecutionRejection ||
+        isReadOnlyGitInspectCommand(cmd);
 
-      if (this.currentRunStateMachine?.getState() === "executing") {
-        yield* this.transitionRunState(
-          "verifying",
-          `Running verification: ${cmd}`
-        );
-      }
+      if (!isNonVerificationCommand) {
+        const isFailure =
+          !result.success ||
+          (cmdOutput &&
+            cmdOutput.exitCode !== null &&
+            cmdOutput.exitCode !== 0) ||
+          Boolean(cmdOutput && cmdOutput.timedOut);
 
-      const attemptNum = (this.state.verificationAttempts || 0) + 1;
-      this.diagnosticsManager.recordVerificationStart(
-        runId,
-        cmd,
-        attemptNum
-      );
-      const vStartEv: AgentEvent = {
-        type: "verification_started",
-        runId,
-        command: cmd,
-        attempt: attemptNum
-      };
-      this.diagnosticsManager.recordEvent(runId, vStartEv);
-      if (this.emitRunEvents) {
-        yield vStartEv;
-      }
+        const exitCode =
+          cmdOutput && cmdOutput.exitCode !== null
+            ? cmdOutput.exitCode
+            : (result.success ? 0 : 1);
+        const timedOut = Boolean(cmdOutput?.timedOut);
+        const succeeded = result.success && exitCode === 0 && !timedOut;
 
-      const attemptDoneNum = attemptNum;
-      this.diagnosticsManager.recordVerificationComplete(
-        runId,
-        cmd,
-        attemptDoneNum,
-        succeeded,
-        exitCode,
-        timedOut
-      );
-      const vCompEv: AgentEvent = {
-        type: "verification_completed",
-        runId,
-        command: cmd,
-        success: succeeded,
-        attempt: attemptDoneNum
-      };
-      this.diagnosticsManager.recordEvent(runId, vCompEv);
-      if (this.emitRunEvents) {
-        yield vCompEv;
-      }
-
-      this.completionTracker.recordCommandExecution({
-        command: cmd,
-        exitCode,
-        timedOut,
-        succeeded
-      });
-
-      if (isFailure) {
-        const attempts: number = (this.state.verificationAttempts || 0) + 1;
-        this.state.verificationAttempts = attempts;
-        this.currentRunStateMachine?.incrementVerificationAttempts();
-
-        if (attempts >= this.maxVerificationAttempts) {
-          this.completionTracker.recordBlocked(
-            `Verification failed after ${this.maxVerificationAttempts} attempts`
-          );
-          this.state.messages.push({
-            role: "user",
-            content: `[SYSTEM NOTICE] Maximum verification attempts (${this.maxVerificationAttempts}) reached. Do not attempt further verification commands. Report the current status, failure details, and remaining unresolved issues to the user.`
-          });
+        if (this.currentRunStateMachine?.getState() === "executing") {
           yield* this.transitionRunState(
-            "failed",
-            `Verification failed after ${this.maxVerificationAttempts} attempts`
-          );
-        } else {
-          yield* this.transitionRunState(
-            "executing",
-            "Verification failed; fix attempt permitted"
+            "verifying",
+            `Running verification: ${cmd}`
           );
         }
-      } else if (this.currentRunStateMachine?.getState() === "verifying") {
-        yield* this.transitionRunState(
-          "executing",
-          "Verification succeeded"
+
+        const attemptNum = (this.state.verificationAttempts || 0) + 1;
+        this.diagnosticsManager.recordVerificationStart(
+          runId,
+          cmd,
+          attemptNum
         );
+        const vStartEv: AgentEvent = {
+          type: "verification_started",
+          runId,
+          command: cmd,
+          attempt: attemptNum
+        };
+        this.diagnosticsManager.recordEvent(runId, vStartEv);
+        if (this.emitRunEvents) {
+          yield vStartEv;
+        }
+
+        const attemptDoneNum = attemptNum;
+        this.diagnosticsManager.recordVerificationComplete(
+          runId,
+          cmd,
+          attemptDoneNum,
+          succeeded,
+          exitCode,
+          timedOut
+        );
+        const vCompEv: AgentEvent = {
+          type: "verification_completed",
+          runId,
+          command: cmd,
+          success: succeeded,
+          attempt: attemptDoneNum
+        };
+        this.diagnosticsManager.recordEvent(runId, vCompEv);
+        if (this.emitRunEvents) {
+          yield vCompEv;
+        }
+
+        this.completionTracker.recordCommandExecution({
+          command: cmd,
+          exitCode,
+          timedOut,
+          succeeded
+        });
+
+        if (isFailure) {
+          const attempts: number = (this.state.verificationAttempts || 0) + 1;
+          this.state.verificationAttempts = attempts;
+          this.currentRunStateMachine?.incrementVerificationAttempts();
+
+          if (attempts >= this.maxVerificationAttempts) {
+            const limitReason = `Verification failed after ${this.maxVerificationAttempts} attempts`;
+            this.haltToolExecutionForRun = true;
+            this.haltToolExecutionReason = limitReason;
+            this.completionTracker.recordBlocked(limitReason);
+            this.state.messages.push({
+              role: "user",
+              content: `[SYSTEM NOTICE] Maximum verification attempts (${this.maxVerificationAttempts}) reached. Do not attempt further verification commands. Report the current status, failure details, and remaining unresolved issues to the user.`
+            });
+            yield* this.transitionRunState("failed", limitReason);
+          } else {
+            yield* this.transitionRunState(
+              "executing",
+              "Verification failed; fix attempt permitted"
+            );
+          }
+        } else if (this.currentRunStateMachine?.getState() === "verifying") {
+          yield* this.transitionRunState(
+            "executing",
+            "Verification succeeded"
+          );
+        }
       }
     }
   }

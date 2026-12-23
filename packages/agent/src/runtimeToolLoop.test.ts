@@ -2,11 +2,13 @@ import { describe, it, expect } from "vitest";
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
-import { DefaultToolRegistry } from "@fecode/models";
+import { AutoApproveResolver, DefaultToolRegistry } from "@fecode/models";
 import type { ModelProvider, ModelRequest, ModelEvent, ToolResult } from "@fecode/models";
 import { AgentRuntime } from "./runtime.js";
 import { MockEchoTool } from "./tools/mockEchoTool.js";
 import { ReadFileTool } from "./tools/readFile.js";
+import { ExecuteCommandTool } from "./commands/executeCommandTool.js";
+import { MockCommandExecutor } from "./commands/mockExecutor.js";
 import type { AgentEvent } from "./index.js";
 
 class MockToolModelProvider implements ModelProvider {
@@ -477,6 +479,184 @@ describe("AgentRuntime Tool Loop", () => {
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }
+  });
+
+  it("does not count read-only git or policy-rejected commands toward verificationAttempts", async () => {
+    const provider = new MockToolModelProvider();
+    const mockExecutor = new MockCommandExecutor();
+    mockExecutor.defaultResult = { stdout: "", stderr: "fatal: bad object", exitCode: 1 };
+
+    const registry = new DefaultToolRegistry();
+    registry.register(new ExecuteCommandTool(mockExecutor));
+
+    let turn = 0;
+    provider.generateFn = async function* () {
+      turn++;
+      if (turn === 1) {
+        yield { type: "tool_call", call: { id: "g1", name: "execute_command", arguments: { command: "git show badref1" } } };
+      } else if (turn === 2) {
+        yield { type: "tool_call", call: { id: "g2", name: "execute_command", arguments: { command: "git show badref2" } } };
+      } else if (turn === 3) {
+        yield { type: "tool_call", call: { id: "g3", name: "execute_command", arguments: { command: "git log | head" } } };
+      } else if (turn === 4) {
+        yield { type: "tool_call", call: { id: "g4", name: "execute_command", arguments: { command: "git show badref3" } } };
+      } else {
+        yield { type: "text_delta", content: "Inspected git history cleanly." };
+      }
+      yield { type: "completed" };
+    };
+
+    const runtime = new AgentRuntime(provider, {
+      registry,
+      approvalResolver: new AutoApproveResolver(),
+      maxVerificationAttempts: 2
+    });
+
+    const events: AgentEvent[] = [];
+    for await (const ev of runtime.run({ message: "Check git log", cwd: process.cwd() })) {
+      events.push(ev);
+    }
+
+    expect(events.some((e) => e.type === "error")).toBe(false);
+    expect(events.some((e) => e.type === "done")).toBe(true);
+    expect(runtime.getState().verificationAttempts).toBe(0);
+    expect(runtime.getState().status).not.toBe("cancelled");
+  });
+
+  it("halts remaining batched tools cleanly and forces a tool-free final answer when maxVerificationAttempts is hit", async () => {
+    const provider = new MockToolModelProvider();
+    const mockExecutor = new MockCommandExecutor();
+    mockExecutor.defaultResult = { stdout: "", stderr: "Test failed", exitCode: 1 };
+
+    const registry = new DefaultToolRegistry();
+    registry.register(new ExecuteCommandTool(mockExecutor));
+    registry.register(new MockEchoTool());
+
+    const requests: ModelRequest[] = [];
+    let turn = 0;
+    provider.generateFn = async function* (req: ModelRequest) {
+      turn++;
+      requests.push(req);
+      if (turn === 1) {
+        yield { type: "tool_call", call: { id: "t1", name: "execute_command", arguments: { command: "npm test" } } };
+      } else if (turn === 2) {
+        // Batches failing verification attempt #2 alongside a follow-up tool call
+        yield { type: "tool_call", call: { id: "t2", name: "execute_command", arguments: { command: "npm test" } } };
+        yield { type: "tool_call", call: { id: "e1", name: "echo", arguments: { message: "should-skip" } } };
+      } else {
+        yield { type: "text_delta", content: "Verification failed twice; stopping cleanly with details." };
+      }
+      yield { type: "completed" };
+    };
+
+    const runtime = new AgentRuntime(provider, {
+      registry,
+      approvalResolver: new AutoApproveResolver(),
+      maxVerificationAttempts: 2
+    });
+
+    const events: AgentEvent[] = [];
+    for await (const ev of runtime.run({ message: "Run npm test", cwd: process.cwd() })) {
+      events.push(ev);
+    }
+
+    expect(events.some((e) => e.type === "error")).toBe(false);
+    expect(events.some((e) => e.type === "done")).toBe(true);
+    expect(runtime.getState().status).not.toBe("cancelled");
+
+    const skippedEcho = events.find(
+      (e) => e.type === "tool_result" && e.callId === "e1"
+    );
+    expect(skippedEcho?.type).toBe("tool_result");
+    if (skippedEcho?.type === "tool_result") {
+      expect(skippedEcho.result.success).toBe(false);
+      expect(skippedEcho.result.error?.code).toBe("EXECUTION_HALTED");
+    }
+
+    // Final synthesis turn must have tools stripped (undefined)
+    expect(requests).toHaveLength(3);
+    expect(requests[2].tools).toBeUndefined();
+    const textOutput = events
+      .filter((e): e is Extract<AgentEvent, { type: "text" }> => e.type === "text")
+      .map((e) => e.content)
+      .join("");
+    expect(textOutput).toContain("Verification failed twice");
+  });
+
+  it("forces a tool-free final synthesis turn when maxTurns is reached instead of exiting silently", async () => {
+    const provider = new MockToolModelProvider();
+    const registry = new DefaultToolRegistry();
+    registry.register(new MockEchoTool());
+
+    const requests: ModelRequest[] = [];
+    let turn = 0;
+    provider.generateFn = async function* (req: ModelRequest) {
+      turn++;
+      requests.push(req);
+      if (turn <= 2) {
+        yield {
+          type: "tool_call",
+          call: { id: `c-${turn}`, name: "echo", arguments: { message: `step-${turn}` } }
+        };
+      } else {
+        yield {
+          type: "text_delta",
+          content: "Synthesized partial findings after turn limit."
+        };
+      }
+      yield { type: "completed" };
+    };
+
+    const runtime = new AgentRuntime(provider, {
+      registry,
+      maxTurns: 2
+    });
+
+    const events: AgentEvent[] = [];
+    for await (const ev of runtime.run({ message: "Keep checking", cwd: process.cwd() })) {
+      events.push(ev);
+    }
+
+    expect(requests).toHaveLength(3);
+    expect(requests[2].tools).toBeUndefined();
+    expect(requests[2].messages[requests[2].messages.length - 1].content).toContain(
+      "Maximum turn limit (2) reached"
+    );
+    expect(events.some((e) => e.type === "done")).toBe(true);
+    const summaryEv = events.find((e) => e.type === "task_summary");
+    expect(summaryEv?.type).toBe("task_summary");
+    if (summaryEv?.type === "task_summary") {
+      expect(summaryEv.summary.status).toBe("blocked");
+    }
+  });
+
+  it("nudges once when a reasoning model emits only <think> blocks with no visible text or tools", async () => {
+    const provider = new MockToolModelProvider();
+    const registry = new DefaultToolRegistry();
+
+    let turn = 0;
+    provider.generateFn = async function* () {
+      turn++;
+      if (turn === 1) {
+        yield { type: "text_delta", content: "<think>thinking privately</think>" };
+      } else {
+        yield { type: "text_delta", content: "Visible answer after nudge." };
+      }
+      yield { type: "completed" };
+    };
+
+    const runtime = new AgentRuntime(provider, { registry });
+    const events: AgentEvent[] = [];
+    for await (const ev of runtime.run({ message: "Explain", cwd: process.cwd() })) {
+      events.push(ev);
+    }
+
+    expect(turn).toBe(2);
+    const textOutput = events
+      .filter((e): e is Extract<AgentEvent, { type: "text" }> => e.type === "text")
+      .map((e) => e.content)
+      .join("");
+    expect(textOutput).toContain("Visible answer after nudge.");
   });
 });
 
