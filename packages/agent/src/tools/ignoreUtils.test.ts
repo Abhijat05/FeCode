@@ -53,7 +53,7 @@ describe("ignoreUtils", () => {
   });
 
   it("bounds repeated globstar patterns to prevent regex backtracking", () => {
-    const pathological = `${"**/".repeat(25)}foo\n**/*.log\n`;
+    const pathological = `${"**/".repeat(25)}foo\n${"**/".repeat(1000)}!\n**/*.log\n`;
     const start = Date.now();
     const matcher = parseGitignoreContent(pathological);
     expect(matcher.isIgnored("a/b/c/d/e/f/g/h/i/j/k/bar", false)).toBe(false);

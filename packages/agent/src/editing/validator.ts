@@ -48,10 +48,22 @@ function isSecretBasename(basename: string): boolean {
   return false;
 }
 
+function stripTrailingDotsAndSpaces(value: string): string {
+  let end = value.length;
+  while (end > 0) {
+    const ch = value.charCodeAt(end - 1);
+    if (ch !== 0x2e /* . */ && ch !== 0x20 /* space */) {
+      break;
+    }
+    end--;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 export function isSecretFile(filePath: string): boolean {
   const rawBasename = path.basename(filePath).toLowerCase();
   // Strip Windows trailing dots/spaces which normalize to the underlying file at open time
-  const normalizedBasename = rawBasename.replace(/[. ]+$/, "");
+  const normalizedBasename = stripTrailingDotsAndSpaces(rawBasename);
   if (isSecretBasename(rawBasename)) {
     return true;
   }

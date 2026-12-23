@@ -168,8 +168,11 @@ describe("Context-Aware Safe Editing", () => {
 
     expect(isSecretFile(".env")).toBe(true);
     expect(isSecretFile(".env.local")).toBe(true);
+    expect(isSecretFile(".env.. . ")).toBe(true);
     expect(isSecretFile("id_rsa")).toBe(true);
+    expect(isSecretFile("id_rsa...")).toBe(true);
     expect(isSecretFile("src/App.tsx")).toBe(false);
+    expect(isSecretFile(`file${" .".repeat(10000)}a`)).toBe(false);
     expect(isSecretFile(".env.example")).toBe(false);
     expect(isSecretFile(".env.sample")).toBe(false);
     expect(isSecretFile(".env.template")).toBe(false);
