@@ -6,6 +6,88 @@ import type {
   ExecutionPhase
 } from "./types.js";
 
+const STRATEGY_MUTATION_VERBS = new RegExp(
+  "\\b(?:" +
+    [
+      "create",
+      "write",
+      "modify",
+      "edit",
+      "update",
+      "delete",
+      "remove",
+      "refactor",
+      "fix",
+      "implement",
+      "build",
+      "install",
+      "add",
+      "change",
+      "replace",
+      "rename",
+      "move",
+      "insert",
+      "convert",
+      "migrate",
+      "upgrade",
+      "downgrade",
+      "optimize",
+      "improve",
+      "format",
+      "rewrite",
+      "configure",
+      "generate",
+      "scaffold",
+      "patch",
+      "bump",
+      "adjust",
+      "enable",
+      "disable",
+      "integrate",
+      "apply",
+      "make",
+      "revert",
+      "reset",
+      "push",
+      "merge",
+      "rebase"
+    ].join("|") +
+    ")\\b|\\b(?:git\\s+commit|commit\\s+(?:changes?|this|these|the|files?|now|it))\\b",
+  "i"
+);
+
+const READ_ONLY_DIAGNOSTIC_SIGNAL = new RegExp(
+  "\\b(?:" +
+    [
+      "what",
+      "why",
+      "how",
+      "which",
+      "where",
+      "who",
+      "when",
+      "explain",
+      "show",
+      "list",
+      "find",
+      "search",
+      "summarize",
+      "describe",
+      "review",
+      "check",
+      "analyze",
+      "audit",
+      "understand",
+      "tell",
+      "inspect",
+      "read",
+      "is there",
+      "are there"
+    ].join("|") +
+    ")\\b",
+  "i"
+);
+
 export class DefaultAgentExecutionStrategy implements AgentExecutionStrategy {
   public decide(
     message: string,
@@ -22,6 +104,8 @@ export class DefaultAgentExecutionStrategy implements AgentExecutionStrategy {
 
       return {
         intent: "verify",
+        taskKind: "verify",
+        readOnly: true,
         phase: "verifying",
         shouldExplore: false,
         shouldSelectContext: false,
@@ -35,42 +119,82 @@ export class DefaultAgentExecutionStrategy implements AgentExecutionStrategy {
     if (this.isConceptualQuestion(lower)) {
       return {
         intent: "answer",
+        taskKind: "conceptual",
+        readOnly: true,
         phase: "understanding",
         shouldExplore: false,
         shouldSelectContext: false,
         requiresPlanning: false,
         recommendedTools: [],
-        guidance: "Provide a clear, direct answer to the user's conceptual question."
+        guidance: "Provide a clear, direct answer to the user's conceptual question without running repository exploration or verification commands."
       };
     }
 
-    // 3. Repository Exploration Intent
+    // 3. Git History / Status Investigation (Read-only)
+    if (this.isGitInspectionRequest(lower)) {
+      return {
+        intent: "inspect",
+        taskKind: "git_inspect",
+        readOnly: true,
+        phase: "understanding",
+        shouldExplore: false,
+        shouldSelectContext: false,
+        requiresPlanning: false,
+        recommendedTools: ["execute_command", "read_file"],
+        guidance:
+          "Read-only Git investigation: inspect git history, diffs, or status directly with execute_command (e.g. 'git log', 'git show', 'git diff', 'git status') and targeted read_file only if needed. Stop as soon as you have verified evidence to answer the user. Do NOT edit files, and do NOT run test suites, builds, or linters unless explicitly requested."
+      };
+    }
+
+    // 4. Repository Exploration Intent
     if (this.isExplorationQuestion(lower)) {
       return {
         intent: "explore",
+        taskKind: "explore",
+        readOnly: true,
         phase: "exploring",
         shouldExplore: true,
         shouldSelectContext: false,
         requiresPlanning: false,
         recommendedTools: ["search_files", "list_directory"],
-        guidance: "Explore the repository structure to locate relevant definitions and architecture."
+        guidance:
+          "Explore the repository structure to locate relevant definitions and architecture. Do NOT edit files or run tests, builds, or lint unless explicitly requested."
       };
     }
 
-    // 4. Inspection Intent
+    // 5. Targeted Component Inspection Intent
     if (this.isInspectionQuestion(lower)) {
       return {
         intent: "inspect",
+        taskKind: "code_inspect",
+        readOnly: true,
         phase: "understanding",
         shouldExplore: true,
         shouldSelectContext: true,
         requiresPlanning: false,
         recommendedTools: ["read_file", "search_files"],
-        guidance: "Inspect the specific component or implementation to understand its behavior before responding."
+        guidance:
+          "Inspect the specific component or implementation to understand its behavior before responding. Stop once you have verified evidence; do NOT edit files or run tests, builds, or lint unless explicitly requested."
       };
     }
 
-    // 5. Implementation Intent (Default for coding requests)
+    // 6. General Read-Only Diagnostic / Code Question
+    if (this.isReadOnlyDiagnosticQuestion(lower)) {
+      return {
+        intent: "inspect",
+        taskKind: "code_inspect",
+        readOnly: true,
+        phase: "understanding",
+        shouldExplore: false,
+        shouldSelectContext: false,
+        requiresPlanning: false,
+        recommendedTools: ["search_files", "read_file", "list_directory"],
+        guidance:
+          "Read-only diagnostic/question: inspect only the relevant files using search_files, read_file, or list_directory and stop as soon as you have verified evidence to answer. Do NOT edit files, and do NOT run tests, builds, or linters unless explicitly requested."
+      };
+    }
+
+    // 7. Implementation Intent (Default for coding/mutation requests)
     const isComplex = this.isComplexImplementation(trimmed);
     const intent: ExecutionIntent = "implement";
     const phase: ExecutionPhase = isComplex ? "planning" : "implementing";
@@ -89,6 +213,8 @@ export class DefaultAgentExecutionStrategy implements AgentExecutionStrategy {
 
     return {
       intent,
+      taskKind: "implement",
+      readOnly: false,
       phase,
       shouldExplore: true,
       shouldSelectContext: true,
@@ -102,6 +228,34 @@ export class DefaultAgentExecutionStrategy implements AgentExecutionStrategy {
       ],
       guidance: guidanceParts.join(" ")
     };
+  }
+
+  private hasMutationVerb(lower: string): boolean {
+    return STRATEGY_MUTATION_VERBS.test(lower);
+  }
+
+  private isGitInspectionRequest(lower: string): boolean {
+    if (this.hasMutationVerb(lower)) {
+      return false;
+    }
+    return (
+      /\bgit\s+(?:log|show|diff|status|blame|shortlog|reflog|branch|tag|rev-parse|describe|ls-files|history|commits?|changes?)\b/i.test(
+        lower
+      ) ||
+      /\b(?:which|what|find|check|inspect|show)\s+(?:the\s+)?commits?\b/i.test(
+        lower
+      ) ||
+      /\b(?:commit\s+(?:history|log|diff|message)|recent\s+commits?)\b/i.test(
+        lower
+      )
+    );
+  }
+
+  private isReadOnlyDiagnosticQuestion(lower: string): boolean {
+    if (this.hasMutationVerb(lower)) {
+      return false;
+    }
+    return READ_ONLY_DIAGNOSTIC_SIGNAL.test(lower);
   }
 
   private isVerificationRequest(lower: string): boolean {

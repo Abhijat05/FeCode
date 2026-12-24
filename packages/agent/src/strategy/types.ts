@@ -19,8 +19,18 @@ export type ExecutionPhase =
   | "completed"
   | "blocked";
 
+export type StrategyTaskKind =
+  | "conceptual"
+  | "git_inspect"
+  | "code_inspect"
+  | "explore"
+  | "verify"
+  | "implement";
+
 export interface AgentExecutionDecision {
   intent: ExecutionIntent;
+  taskKind?: StrategyTaskKind;
+  readOnly?: boolean;
   phase: ExecutionPhase;
   shouldExplore: boolean;
   shouldSelectContext: boolean;

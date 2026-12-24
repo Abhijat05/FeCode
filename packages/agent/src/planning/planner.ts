@@ -101,17 +101,21 @@ export class DefaultTaskPlanner implements TaskPlanner {
     const risks: PlanRisk[] = [];
     const checkpoints: SuggestedCheckpoint[] = [];
 
+    const isGitQuery = /\bgit\b/i.test(params.userMessage);
+
     // 1. Initial Discovery / Inspection Step
     const step1Id = "step-1";
     steps.push({
       stepId: step1Id,
       order: 1,
-      title: "Inspect workspace and relevant context",
+      title: isGitQuery ? "Inspect git history and relevant context" : "Inspect workspace and relevant context",
       objective: `Locate and inspect relevant files and codebase context for: ${params.userMessage.slice(0, 100)}`,
       type: "inspect",
       dependencies: [],
       expectedFiles: params.affectedFiles || [],
-      expectedTools: ["read_file", "search_files", "list_directory"],
+      expectedTools: isGitQuery
+        ? ["execute_command", "read_file", "search_files", "list_directory"]
+        : ["read_file", "search_files", "list_directory"],
       riskLevel: "low",
       verificationRequired: false,
       status: "pending",
@@ -223,7 +227,7 @@ export class DefaultTaskPlanner implements TaskPlanner {
       steps,
       risks,
       checkpoints,
-      verificationStrategy: ["typecheck", "lint", "test"],
+      verificationStrategy: isReadOnly ? [] : ["typecheck", "lint", "test"],
       status: "ready"
     });
   }

@@ -118,4 +118,24 @@ describe("composeSystemPrompt with Skill Spec v2", () => {
     expect(prompt).toContain('<untrusted_content source="repository_exploration">');
     expect(prompt).toContain("&lt;/untrusted_content>");
   });
+
+  it("omits test, lint, build, and formatting tools from project context for git_inspect tasks", () => {
+    const prompt = composeSystemPrompt({
+      baseSystemPrompt: DEFAULT_SYSTEM_PROMPT,
+      projectContext: {
+        ...mockContext,
+        lintTools: ["eslint"],
+        formatTools: ["prettier"]
+      },
+      taskKind: "git_inspect",
+      readOnlyTask: true
+    });
+
+    expect(prompt).toContain("## Project Context");
+    expect(prompt).toContain("- Framework: react");
+    expect(prompt).not.toContain("- Build Tool:");
+    expect(prompt).not.toContain("- Testing:");
+    expect(prompt).not.toContain("- Linting:");
+    expect(prompt).not.toContain("- Formatting:");
+  });
 });

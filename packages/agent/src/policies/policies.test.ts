@@ -49,17 +49,16 @@ describe("Agent Policies Domain", () => {
 
     expect(prompt).toContain("## FeCode Agent Policies");
     expect(prompt).toContain("### Policy: default-coding");
-    expect(prompt).toContain("- Inspect Before Editing");
-    expect(prompt).toContain("- Follow Existing Conventions");
-    expect(prompt).toContain("- Minimal Changes");
-    expect(prompt).toContain("- Reuse Existing Code");
-    expect(prompt).toContain("- Dependency Discipline");
-    expect(prompt).toContain("- No Premature Abstraction");
-    expect(prompt).toContain("- Preserve Existing Behavior");
-    expect(prompt).toContain("- Verify Changes");
-    expect(prompt).toContain("- Honest Completion");
-    expect(prompt).toContain("- Error Recovery");
-    expect(prompt).toContain("- User Intent");
+    expect(prompt).toContain("- Intent & Scope Boundary");
+    expect(prompt).toContain("- Targeted Grounding");
+    expect(prompt).toContain("- Idiomatic & Secure Conventions");
+    expect(prompt).toContain("- Reuse & Surgical Simplicity");
+    expect(prompt).toContain("- Dependency & Supply-Chain Discipline");
+    expect(prompt).toContain("- Reproduce Bugs & Protect Shared State");
+    expect(prompt).toContain("- Test & Type-System Integrity");
+    expect(prompt).toContain("- Calibrated Verification & Diff Review");
+    expect(prompt).toContain("- Bounded Error Recovery & Escalation");
+    expect(prompt).toContain("- Grounded, Honest Handoff");
   });
 
   it("Separation: Agent policies, project context, and skills remain separate in priority order", () => {
@@ -173,8 +172,8 @@ describe("Agent Policies Runtime Integration", () => {
     expect(provider.capturedRequests).toHaveLength(1);
     const system = provider.capturedRequests[0].system;
     expect(system).toContain("## FeCode Agent Policies");
-    expect(system).toContain("Inspect Before Editing");
-    expect(system).toContain("Minimal Changes");
+    expect(system).toContain("Targeted Grounding");
+    expect(system).toContain("Reuse & Surgical Simplicity");
   });
 
   it("Per-Turn: Policies remain stable across turns while active skills change", async () => {
@@ -308,9 +307,9 @@ describe("Behavioral Guidance Scenarios", () => {
     }
 
     const system = provider.capturedRequests[0].system;
-    expect(system).toContain("Inspect Before Editing");
-    expect(system).toContain("search_files, read_file, or list_directory");
-    expect(system).toContain("Minimal Changes");
+    expect(system).toContain("Targeted Grounding");
+    expect(system).toContain("specific files, configs, callers, and imports");
+    expect(system).toContain("Reuse & Surgical Simplicity");
   });
 
   it("Scenario 2: 'Add a utility for formatting dates' provides reuse-existing-code and avoid-premature-abstraction guidance", async () => {
@@ -322,9 +321,9 @@ describe("Behavioral Guidance Scenarios", () => {
     }
 
     const system = provider.capturedRequests[0].system;
-    expect(system).toContain("Reuse Existing Code");
-    expect(system).toContain("No Premature Abstraction");
-    expect(system).toContain("Dependency Discipline");
+    expect(system).toContain("Reuse & Surgical Simplicity");
+    expect(system).toContain("speculative abstractions");
+    expect(system).toContain("Dependency & Supply-Chain Discipline");
   });
 
   it("Scenario 3: 'Fix the failing tests' provides inspect -> modify -> verify error recovery guidance", async () => {
@@ -336,8 +335,25 @@ describe("Behavioral Guidance Scenarios", () => {
     }
 
     const system = provider.capturedRequests[0].system;
-    expect(system).toContain("Verify Changes");
-    expect(system).toContain("Error Recovery");
-    expect(system).toContain("Honest Completion");
+    expect(system).toContain("Calibrated Verification & Diff Review");
+    expect(system).toContain("Bounded Error Recovery & Escalation");
+    expect(system).toContain("Grounded, Honest Handoff");
+  });
+
+  it("supports policy priority ordering and omitting on-edit policies on read-only tasks", () => {
+    const prompt = composeSystemPrompt({
+      baseSystemPrompt: "Base",
+      readOnlyTask: true,
+      policies: [
+        { name: "low-always", description: "Always", instructions: ["Keep me"], priority: 1 },
+        { name: "edit-only", description: "Edit", instructions: ["Skip me"], activation: "on-edit", priority: 10 },
+        { name: "high-always", description: "Top", instructions: ["First me"], priority: 20 }
+      ]
+    });
+
+    expect(prompt).toContain("### Policy: high-always");
+    expect(prompt).toContain("### Policy: low-always");
+    expect(prompt).not.toContain("### Policy: edit-only");
+    expect(prompt.indexOf("### Policy: high-always")).toBeLessThan(prompt.indexOf("### Policy: low-always"));
   });
 });

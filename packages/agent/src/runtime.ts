@@ -1319,37 +1319,36 @@ export class AgentRuntime implements Agent {
     }
 
     const policies = this.policyRegistry.list();
-    let activeSystemPrompt = this.systemPrompt;
-    if (this.skillRegistry && this.activationPolicy) {
+    const shouldActivateSkills =
+      Boolean(this.skillRegistry && this.activationPolicy) &&
+      decision.taskKind !== "git_inspect" &&
+      decision.taskKind !== "conceptual";
+
+    let activeSkillsForRun: import("./skills/types.js").Skill[] = [];
+    if (shouldActivateSkills && this.skillRegistry && this.activationPolicy) {
       const activated = this.activationPolicy.activate(
         input.message,
         this.skillRegistry,
         this.projectContext
       );
-      if (activated.skills.length > 0) {
-        yield { type: "skills_activated", skills: activated.skills.map((s) => s.name) };
+      activeSkillsForRun = activated.skills;
+      if (activeSkillsForRun.length > 0) {
+        yield { type: "skills_activated", skills: activeSkillsForRun.map((s) => s.name) };
       }
-      activeSystemPrompt = composeSystemPrompt({
-        baseSystemPrompt: this.systemPrompt,
-        policies,
-        projectContext: this.projectContext,
-        activeSkills: activated.skills,
-        tokenOptimizer: this.tokenOptimizer,
-        explorationResult,
-        codeContext,
-        strategyGuidance: decision.guidance
-      });
-    } else {
-      activeSystemPrompt = composeSystemPrompt({
-        baseSystemPrompt: this.systemPrompt,
-        policies,
-        projectContext: this.projectContext,
-        activeSkills: [],
-        explorationResult,
-        codeContext,
-        strategyGuidance: decision.guidance
-      });
     }
+
+    const activeSystemPrompt = composeSystemPrompt({
+      baseSystemPrompt: this.systemPrompt,
+      policies,
+      projectContext: this.projectContext,
+      activeSkills: activeSkillsForRun,
+      tokenOptimizer: activeSkillsForRun.length > 0 ? this.tokenOptimizer : undefined,
+      explorationResult,
+      codeContext,
+      strategyGuidance: decision.guidance,
+      taskKind: decision.taskKind,
+      readOnlyTask: decision.readOnly
+    });
 
     let turnCount = 0;
     let emptyToolNudgeSent = false;

@@ -18,8 +18,22 @@ describe("DefaultTaskPlanner — Phase 5P", () => {
     expect(plan.steps[0].type).toBe("inspect");
     expect(plan.steps[1].type).toBe("analyze");
     expect(plan.steps.every((s) => !s.intent?.requiresApproval)).toBe(true);
+    expect(plan.verificationStrategy).toEqual([]);
     expect(plan.risks.length).toBe(0);
     expect(plan.checkpoints?.length).toBe(0);
+  });
+
+  it("includes execute_command in read-only git inspection plans with empty verificationStrategy", () => {
+    const plan = planner.createPlan({
+      runId: "run-git-readonly-1",
+      userMessage: "Check git log and tell me what commit has problem.",
+      cwd: "/test",
+      authoritativeRisk: "low"
+    });
+
+    expect(plan.steps).toHaveLength(2);
+    expect(plan.steps[0].expectedTools).toContain("execute_command");
+    expect(plan.verificationStrategy).toEqual([]);
   });
 
   it("generates modifying execution plan with sequential dependencies and approval requirements", () => {

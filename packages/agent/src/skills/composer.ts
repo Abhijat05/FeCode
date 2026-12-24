@@ -20,6 +20,8 @@ export interface ComposeSystemPromptOptions {
   explorationResult?: ExplorationResult | string;
   codeContext?: CodeContextResult | string;
   strategyGuidance?: string;
+  taskKind?: "conceptual" | "git_inspect" | "code_inspect" | "explore" | "verify" | "implement";
+  readOnlyTask?: boolean;
 }
 
 export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): string {
@@ -27,19 +29,34 @@ export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): s
   const sections: string[] = [base];
 
   if (options.policies && options.policies.length > 0) {
-    const policyBlocks = options.policies.map((p) => {
-      const lines = [`### Policy: ${p.name}`];
-      if (p.description) {
-        lines.push(p.description);
-      }
-      if (p.instructions && p.instructions.length > 0) {
-        for (const inst of p.instructions) {
-          lines.push(`- ${inst}`);
+    const isNonMutationTask =
+      Boolean(options.readOnlyTask) ||
+      options.taskKind === "git_inspect" ||
+      options.taskKind === "conceptual" ||
+      options.taskKind === "code_inspect" ||
+      options.taskKind === "explore" ||
+      options.taskKind === "verify";
+
+    const applicablePolicies = options.policies
+      .filter((p) => !(isNonMutationTask && p.activation === "on-edit"))
+      .slice()
+      .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+
+    if (applicablePolicies.length > 0) {
+      const policyBlocks = applicablePolicies.map((p) => {
+        const lines = [`### Policy: ${p.name}`];
+        if (p.description) {
+          lines.push(p.description);
         }
-      }
-      return lines.join("\n");
-    });
-    sections.push(`## FeCode Agent Policies\n\n${policyBlocks.join("\n\n")}`);
+        if (p.instructions && p.instructions.length > 0) {
+          for (const inst of p.instructions) {
+            lines.push(`- ${inst}`);
+          }
+        }
+        return lines.join("\n");
+      });
+      sections.push(`## FeCode Agent Policies\n\n${policyBlocks.join("\n\n")}`);
+    }
   }
 
   if (options.projectContext) {
@@ -58,18 +75,23 @@ export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): s
     if (ctx.packageManager) {
       ctxLines.push(`- Package Manager: ${singleLine(ctx.packageManager)}`);
     }
+    const omitHeavyVerificationTools =
+      options.taskKind === "git_inspect" || options.taskKind === "conceptual";
+
     if (ctx.buildTool) {
-      ctxLines.push(`- Build Tool: ${singleLine(ctx.buildTool)}`);
-    } else if (ctx.buildTools && ctx.buildTools.length > 0) {
+      if (!omitHeavyVerificationTools) {
+        ctxLines.push(`- Build Tool: ${singleLine(ctx.buildTool)}`);
+      }
+    } else if (ctx.buildTools && ctx.buildTools.length > 0 && !omitHeavyVerificationTools) {
       ctxLines.push(`- Build Tool: ${ctx.buildTools.map(singleLine).join(", ")}`);
     }
-    if (ctx.testing && ctx.testing.length > 0) {
+    if (!omitHeavyVerificationTools && ctx.testing && ctx.testing.length > 0) {
       ctxLines.push(`- Testing: ${ctx.testing.map(singleLine).join(", ")}`);
     }
-    if (ctx.lintTools && ctx.lintTools.length > 0) {
+    if (!omitHeavyVerificationTools && ctx.lintTools && ctx.lintTools.length > 0) {
       ctxLines.push(`- Linting: ${ctx.lintTools.map(singleLine).join(", ")}`);
     }
-    if (ctx.formatTools && ctx.formatTools.length > 0) {
+    if (!omitHeavyVerificationTools && ctx.formatTools && ctx.formatTools.length > 0) {
       ctxLines.push(`- Formatting: ${ctx.formatTools.map(singleLine).join(", ")}`);
     }
     if (ctx.styling && ctx.styling.length > 0) {

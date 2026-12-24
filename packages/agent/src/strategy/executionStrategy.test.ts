@@ -87,6 +87,46 @@ describe("DefaultAgentExecutionStrategy", () => {
       const decision2 = strategy.decide("Check for type errors");
       expect(decision2.intent).toBe("verify");
     });
+
+    it("Git history investigation -> read-only git_inspect intent without exploration or verification", () => {
+      const decision = strategy.decide(
+        "Check git log and tell me what commit has problem."
+      );
+      expect(decision.intent).toBe("inspect");
+      expect(decision.taskKind).toBe("git_inspect");
+      expect(decision.readOnly).toBe(true);
+      expect(decision.shouldExplore).toBe(false);
+      expect(decision.shouldSelectContext).toBe(false);
+      expect(decision.requiresPlanning).toBe(false);
+      expect(decision.recommendedTools).toEqual(["execute_command", "read_file"]);
+      expect(decision.guidance).toContain("Do NOT edit files");
+      expect(decision.guidance).toContain("do NOT run test suites, builds, or linters");
+    });
+
+    it("Read-only diagnostic prompt -> code_inspect without mutation guidance", () => {
+      const decision = strategy.decide(
+        "Check my code and tell me one critical bug"
+      );
+      expect(decision.intent).toBe("inspect");
+      expect(decision.taskKind).toBe("code_inspect");
+      expect(decision.readOnly).toBe(true);
+      expect(decision.shouldExplore).toBe(false);
+      expect(decision.shouldSelectContext).toBe(false);
+      expect(decision.requiresPlanning).toBe(false);
+      expect(decision.recommendedTools).not.toContain("edit_file");
+      expect(decision.recommendedTools).not.toContain("write_file");
+    });
+
+    it("Git prompt with explicit mutation verb stays implement intent", () => {
+      const decision = strategy.decide(
+        "Check git log and fix the broken commit"
+      );
+      expect(decision.intent).toBe("implement");
+      expect(decision.taskKind).toBe("implement");
+      expect(decision.readOnly).toBe(false);
+      expect(decision.shouldExplore).toBe(true);
+      expect(decision.shouldSelectContext).toBe(true);
+    });
   });
 
   describe("Planning & Complexity Threshold", () => {
@@ -184,6 +224,18 @@ describe("Execution Strategy Runtime Coordination", () => {
     expect(implementPrompt).toContain("## Repository Exploration");
     expect(implementPrompt).toContain("## Code Context");
     expect(implementPrompt).toContain("read-first principle");
+
+    // 3. Git inspection query skips exploration and context selection
+    for await (const event of runtime.run({
+      message: "Check git log and tell me what commit has problem.",
+      cwd: tempDir
+    })) {
+      void event;
+    }
+    const gitPrompt = provider.capturedRequests[2].system;
+    expect(gitPrompt).not.toContain("## Repository Exploration");
+    expect(gitPrompt).not.toContain("## Code Context");
+    expect(gitPrompt).toContain("Read-only Git investigation");
   });
 
   it("Provider Independence: OpenAI, Gemini, and Ollama receive identical strategic guidance", async () => {
