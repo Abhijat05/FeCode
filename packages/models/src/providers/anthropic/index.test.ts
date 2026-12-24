@@ -519,4 +519,36 @@ describe("AnthropicModelProvider (offline unit tests)", () => {
       }
     ]);
   });
+
+  it("attaches cache_control to staticPrefix and bounds thinking budget on lightweight requests", async () => {
+    let capturedBody: Record<string, unknown> | undefined;
+    const streamFn = vi.fn().mockImplementation((body: Record<string, unknown>) => {
+      capturedBody = body;
+      return (async function* () {
+        yield { type: "message_start", message: { usage: { input_tokens: 10, cache_read_input_tokens: 8 } } };
+        yield { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 4 } };
+      })();
+    });
+    const mockClient = { messages: { stream: streamFn } } as unknown as Anthropic;
+
+    const provider = new AnthropicModelProvider({
+      apiKey: "sk-ant-test-key",
+      thinkingBudget: 4096,
+      client: mockClient
+    });
+
+    for await (const ev of provider.generate({
+      systemPrefixSplit: { staticPrefix: "Static rules", dynamicSuffix: "Project note" },
+      reasoningEffort: "low",
+      messages: [{ role: "user", content: "Check git log" }]
+    })) {
+      void ev;
+    }
+
+    expect(capturedBody?.system).toEqual([
+      { type: "text", text: "Static rules", cache_control: { type: "ephemeral" } },
+      { type: "text", text: "Project note" }
+    ]);
+    expect(capturedBody?.thinking).toEqual({ type: "enabled", budget_tokens: 1024 });
+  });
 });

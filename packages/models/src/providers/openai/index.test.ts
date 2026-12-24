@@ -467,4 +467,53 @@ describe("OpenAIModelProvider (offline unit tests)", () => {
       expect((events[0].error as unknown as { statusCode?: number }).statusCode).toBe(401);
     }
   });
+
+  it("splits static/dynamic system prompts and applies reasoning_effort only safely per model", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const mockClient = {
+      chat: {
+        completions: {
+          create: vi.fn(async (body: Record<string, unknown>) => {
+            capturedBodies.push(body);
+            return (async function* () {
+              yield { choices: [{ delta: { content: "ok" } }] };
+            })();
+          })
+        }
+      }
+    } as unknown as OpenAI;
+
+    const reasoningProvider = new OpenAIModelProvider({
+      apiKey: "test-key",
+      model: "o3-mini",
+      client: mockClient
+    });
+    for await (const ev of reasoningProvider.generate({
+      systemPrefixSplit: { staticPrefix: "Static", dynamicSuffix: "Dynamic" },
+      reasoningEffort: "low",
+      messages: [{ role: "user", content: "Hi" }]
+    })) {
+      void ev;
+    }
+
+    expect(capturedBodies[0].messages).toEqual([
+      { role: "system", content: "Static" },
+      { role: "system", content: "Dynamic" },
+      { role: "user", content: "Hi" }
+    ]);
+    expect(capturedBodies[0].reasoning_effort).toBe("low");
+
+    const chatProvider = new OpenAIModelProvider({
+      apiKey: "test-key",
+      model: "gpt-4o",
+      client: mockClient
+    });
+    for await (const ev of chatProvider.generate({
+      reasoningEffort: "low",
+      messages: [{ role: "user", content: "Hi" }]
+    })) {
+      void ev;
+    }
+    expect(capturedBodies[1].reasoning_effort).toBeUndefined();
+  });
 });

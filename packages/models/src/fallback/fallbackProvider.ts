@@ -301,8 +301,9 @@ export class FallbackModelProvider implements ModelProvider {
         lastClassification = classifyProviderError(streamError);
         attemptInfo.error = streamError ? streamError.message : undefined;
 
-        // If error is transient and we have retries left on this candidate, retry.
-        if (lastClassification.isRetryable && candidateAttempt <= maxRetries) {
+        // If error is transient and this candidate has not already exhausted inner retries, retry once.
+        const hadInnerRetries = providerRetries > 0;
+        if (lastClassification.isRetryable && !hadInnerRetries && candidateAttempt <= maxRetries) {
           const failedAt = this.nowFn();
           attemptInfo.state = "failed";
           attemptInfo.completedAt = failedAt;

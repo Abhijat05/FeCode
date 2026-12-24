@@ -439,4 +439,41 @@ describe("GeminiModelProvider (offline unit tests)", () => {
       expect((events[0].error as unknown as { status?: number }).status).toBe(401);
     }
   });
+
+  it("does not self-retry 429 quota errors and applies bounded thinkingBudget on low reasoningEffort hints", async () => {
+    let calls = 0;
+    let capturedConfig: Record<string, unknown> | undefined;
+    const mockClient = {
+      models: {
+        generateContentStream: vi.fn(async (params: { config?: Record<string, unknown> }) => {
+          calls++;
+          capturedConfig = params.config;
+          throw Object.assign(new Error("RESOURCE_EXHAUSTED"), { status: 429 });
+        })
+      }
+    } as unknown as GoogleGenAI;
+
+    const provider = new GeminiModelProvider({
+      apiKey: "test-key",
+      model: "gemini-2.5-flash",
+      maxRetries: 3,
+      retryDelayMs: 5,
+      client: mockClient
+    });
+
+    const events: ModelEvent[] = [];
+    for await (const ev of provider.generate({
+      systemPrefixSplit: { staticPrefix: "Static base", dynamicSuffix: "Dynamic ctx" },
+      reasoningEffort: "low",
+      messages: [{ role: "user", content: "Check git log" }]
+    })) {
+      events.push(ev);
+    }
+
+    // 429 fails fast on first attempt so FallbackModelProvider can switch immediately
+    expect(calls).toBe(1);
+    expect(capturedConfig?.systemInstruction).toBe("Static base\n\nDynamic ctx");
+    expect(capturedConfig?.thinkingConfig).toEqual({ thinkingBudget: 1024 });
+    expect(events[0].type).toBe("error");
+  });
 });

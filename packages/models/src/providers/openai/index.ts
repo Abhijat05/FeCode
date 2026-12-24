@@ -13,6 +13,10 @@ import {
   scrubErrorSecret
 } from "../../errors/classification.js";
 import { sanitizeApiKey, sanitizeBaseUrl } from "../../sanitization.js";
+import {
+  appendOpenAISystemMessages,
+  resolveEffectiveOpenAIReasoningEffort
+} from "../requestHelpers.js";
 
 export interface OpenAIProviderOptions {
   apiKey?: string;
@@ -235,12 +239,7 @@ export class OpenAIModelProvider implements ModelProvider {
 
     const openAiMessages: OpenAI.Chat.ChatCompletionMessageParam[] = [];
 
-    if (request.system) {
-      openAiMessages.push({
-        role: "system",
-        content: request.system
-      });
-    }
+    appendOpenAISystemMessages(openAiMessages, request);
 
     for (const msg of request.messages) {
       if (msg.role === "system") {
@@ -332,6 +331,11 @@ export class OpenAIModelProvider implements ModelProvider {
           }, this.timeoutMs);
         }
 
+        const effectiveReasoningEffort = resolveEffectiveOpenAIReasoningEffort(
+          this.reasoningEffort,
+          request.reasoningEffort,
+          this.model
+        );
         let stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>;
         try {
           stream = (await this.client.chat.completions.create(
@@ -343,7 +347,7 @@ export class OpenAIModelProvider implements ModelProvider {
               stream_options: {
                 include_usage: true
               },
-              ...(this.reasoningEffort ? { reasoning_effort: this.reasoningEffort } : {}),
+              ...(effectiveReasoningEffort ? { reasoning_effort: effectiveReasoningEffort } : {}),
               ...(this.extraBody || {})
             } as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
             {

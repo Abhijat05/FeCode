@@ -752,5 +752,43 @@ describe("AgentRuntime Tool Loop", () => {
     expect(requests[12].tools).toBeUndefined();
     expect(events.some((e) => e.type === "done")).toBe(true);
   });
+
+  it("sorts static built-in tools ahead of MCP tools and passes systemPrefixSplit + low reasoningEffort on git_inspect", async () => {
+    const registry = new DefaultToolRegistry();
+    registry.register({
+      name: "mcp_custom_lookup",
+      description: "MCP",
+      inputSchema: { type: "object" },
+      execute: async () => ({ success: true })
+    });
+    registry.register(new MockEchoTool());
+    registry.register(new ReadFileTool());
+
+    const captured: ModelRequest[] = [];
+    const provider = new MockToolModelProvider();
+    provider.generateFn = async function* (req: ModelRequest) {
+      captured.push(req);
+      yield { type: "text_delta", content: "Answer" };
+      yield { type: "completed" };
+    };
+
+    const runtime = new AgentRuntime(provider, { registry });
+    for await (const ev of runtime.run({
+      message: "Check git log and tell me what commit has problem.",
+      cwd: process.cwd()
+    })) {
+      void ev;
+    }
+
+    expect(captured).toHaveLength(1);
+    expect(captured[0].tools?.map((t) => t.name)).toEqual([
+      "echo",
+      "read_file",
+      "mcp_custom_lookup"
+    ]);
+    expect(captured[0].systemPrefixSplit?.staticPrefix).toContain("FeCode");
+    expect(captured[0].systemPrefixSplit?.dynamicSuffix).toContain("Execution Strategy Guidance");
+    expect(captured[0].reasoningEffort).toBe("low");
+  });
 });
 

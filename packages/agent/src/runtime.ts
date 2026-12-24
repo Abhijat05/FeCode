@@ -11,6 +11,7 @@ import type {
   ModelProvider,
   ModelRequest,
   PermissionManager,
+  ReasoningEffortLevel,
   TokenUsage,
   ToolCall,
   ToolExecutor,
@@ -23,7 +24,7 @@ import type { CommandResult } from "./commands/types.js";
 import type { ProjectContext } from "./project/types.js";
 import type { SkillRegistry } from "./skills/types.js";
 import { SkillActivationPolicy } from "./skills/activation.js";
-import { composeSystemPrompt } from "./skills/composer.js";
+import { composeSystemPromptParts } from "./skills/composer.js";
 import type { TokenOptimizer } from "./optimization/types.js";
 import { DefaultTokenOptimizer } from "./optimization/defaultOptimizer.js";
 import type { AgentPolicyRegistry } from "./policies/types.js";
@@ -1377,7 +1378,7 @@ export class AgentRuntime implements Agent {
       }
     }
 
-    const activeSystemPrompt = composeSystemPrompt({
+    const composedPrompt = composeSystemPromptParts({
       baseSystemPrompt: this.systemPrompt,
       policies,
       projectContext: this.projectContext,
@@ -1389,6 +1390,8 @@ export class AgentRuntime implements Agent {
       taskKind: decision.taskKind,
       readOnlyTask: decision.readOnly
     });
+    const activeSystemPrompt = composedPrompt.system;
+    const requestReasoningEffort = this.resolveReasoningEffort(decision);
 
     const effectiveMaxTurns = this.resolveTurnBudget(decision);
     let turnCount = 0;
@@ -1411,11 +1414,19 @@ export class AgentRuntime implements Agent {
         const registeredTools = this.registry.list();
         const toolDefinitions = isForcedFinalTurn
           ? []
-          : registeredTools.map((t) => ({
-              name: t.name,
-              description: t.description,
-              inputSchema: t.inputSchema
-            }));
+          : registeredTools
+              .slice()
+              .sort((a, b) => {
+                const aMcp = a.name.startsWith("mcp_") ? 1 : 0;
+                const bMcp = b.name.startsWith("mcp_") ? 1 : 0;
+                if (aMcp !== bMcp) return aMcp - bMcp;
+                return a.name.localeCompare(b.name);
+              })
+              .map((t) => ({
+                name: t.name,
+                description: t.description,
+                inputSchema: t.inputSchema
+              }));
 
         const maxContext =
           this.modelProvider.capabilities.maxContextTokens || 32768;
@@ -1454,6 +1465,11 @@ export class AgentRuntime implements Agent {
 
         */ const request: ModelRequest = {
           system: activeSystemPrompt,
+          systemPrefixSplit: {
+            staticPrefix: composedPrompt.staticPrefix,
+            dynamicSuffix: composedPrompt.dynamicSuffix
+          },
+          ...(requestReasoningEffort ? { reasoningEffort: requestReasoningEffort } : {}),
           messages: modelMessages,
           tools: toolDefinitions.length ? toolDefinitions : undefined
         };
@@ -1927,6 +1943,21 @@ export class AgentRuntime implements Agent {
     }
   }
 
+
+  private resolveReasoningEffort(
+    decision: import("./strategy/types.js").AgentExecutionDecision
+  ): ReasoningEffortLevel | undefined {
+    switch (decision.taskKind) {
+      case "conceptual":
+      case "git_inspect":
+      case "code_inspect":
+      case "explore":
+      case "verify":
+        return "low";
+      default:
+        return undefined;
+    }
+  }
 
   private resolveTurnBudget(
     decision: import("./strategy/types.js").AgentExecutionDecision

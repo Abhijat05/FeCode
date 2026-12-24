@@ -242,21 +242,50 @@ export class AnthropicModelProvider implements ModelProvider {
       return;
     }
 
-    // Anthropic has no "system" role in messages[] — request.system plus any
-    // role:"system" ModelMessage are merged into one top-level `system` string.
-    const systemParts: string[] = [];
+    // Anthropic has no "system" role in messages[]. When `systemPrefixSplit` is
+    // provided, attach an ephemeral cache_control breakpoint to the byte-static
+    // prefix; otherwise emit a single plain system string.
+    const extraSystemParts: string[] = [];
     const seenSystem = new Set<string>();
-    if (request.system?.trim() && !seenSystem.has(request.system.trim())) {
-      systemParts.push(request.system.trim());
+    const hasSplitPrefix = Boolean(request.systemPrefixSplit?.staticPrefix?.trim());
+
+    if (hasSplitPrefix) {
+      seenSystem.add(request.systemPrefixSplit!.staticPrefix.trim());
+      const dyn = request.systemPrefixSplit!.dynamicSuffix?.trim();
+      if (dyn && !seenSystem.has(dyn)) {
+        extraSystemParts.push(dyn);
+        seenSystem.add(dyn);
+      }
+    } else if (request.system?.trim() && !seenSystem.has(request.system.trim())) {
+      extraSystemParts.push(request.system.trim());
       seenSystem.add(request.system.trim());
     }
     for (const msg of request.messages) {
       if (msg.role === "system" && msg.content?.trim() && !seenSystem.has(msg.content.trim())) {
-        systemParts.push(msg.content.trim());
+        extraSystemParts.push(msg.content.trim());
         seenSystem.add(msg.content.trim());
       }
     }
-    const systemText = systemParts.length > 0 ? systemParts.join("\n\n") : undefined;
+
+    let systemParam: string | Anthropic.TextBlockParam[] | undefined;
+    if (hasSplitPrefix) {
+      const blocks: Anthropic.TextBlockParam[] = [
+        {
+          type: "text",
+          text: request.systemPrefixSplit!.staticPrefix.trim(),
+          cache_control: { type: "ephemeral" }
+        }
+      ];
+      if (extraSystemParts.length > 0) {
+        blocks.push({
+          type: "text",
+          text: extraSystemParts.join("\n\n")
+        });
+      }
+      systemParam = blocks;
+    } else if (extraSystemParts.length > 0) {
+      systemParam = extraSystemParts.join("\n\n");
+    }
 
     // Anthropic also has no "tool" role — a tool result becomes a user-role
     // message whose content is an array of tool_result blocks. Consecutive
@@ -386,15 +415,20 @@ export class AnthropicModelProvider implements ModelProvider {
         // so a failure after partial output is never silently replayed.
         let chunksReceivedCount = 0;
         try {
+          const isLightweightHint =
+            request.reasoningEffort === "low" || request.reasoningEffort === "minimal";
+          const effectiveThinkingBudget = this.thinkingBudget
+            ? (isLightweightHint ? Math.max(1024, Math.min(this.thinkingBudget, 1024)) : this.thinkingBudget)
+            : undefined;
           const stream = this.client.messages.stream(
             {
               model: this.model,
               max_tokens: this.maxTokens,
-              system: systemText,
+              system: systemParam,
               messages: anthropicMessages,
               tools: anthropicTools,
-              ...(this.thinkingBudget
-                ? { thinking: { type: "enabled" as const, budget_tokens: this.thinkingBudget } }
+              ...(effectiveThinkingBudget
+                ? { thinking: { type: "enabled" as const, budget_tokens: effectiveThinkingBudget } }
                 : {})
             },
             {

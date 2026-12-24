@@ -89,7 +89,7 @@ function isRetryableGeminiError(err: unknown): boolean {
     return false;
   }
 
-  if (status === 429 || (status !== undefined && status >= 500 && status < 600)) {
+  if (status !== undefined && status >= 500 && status < 600) {
     return true;
   }
 
@@ -233,18 +233,23 @@ export class GeminiModelProvider implements ModelProvider {
 
       const systemParts: string[] = [];
       const seenSystem = new Set<string>();
-      if (request.system && request.system.trim()) {
-        const trimmed = request.system.trim();
-        systemParts.push(trimmed);
-        seenSystem.add(trimmed);
+      const pushSystemPart = (raw?: string) => {
+        const trimmed = raw?.trim();
+        if (trimmed && !seenSystem.has(trimmed)) {
+          systemParts.push(trimmed);
+          seenSystem.add(trimmed);
+        }
+      };
+
+      if (request.systemPrefixSplit?.staticPrefix) {
+        pushSystemPart(request.systemPrefixSplit.staticPrefix);
+        pushSystemPart(request.systemPrefixSplit.dynamicSuffix);
+      } else {
+        pushSystemPart(request.system);
       }
       for (const msg of request.messages) {
-        if (msg.role === "system" && msg.content && msg.content.trim()) {
-          const trimmed = msg.content.trim();
-          if (!seenSystem.has(trimmed)) {
-            systemParts.push(trimmed);
-            seenSystem.add(trimmed);
-          }
+        if (msg.role === "system") {
+          pushSystemPart(msg.content);
         }
       }
       const combinedSystemInstruction =
@@ -389,8 +394,19 @@ export class GeminiModelProvider implements ModelProvider {
         : undefined;
 
       const thinkingConfig: Record<string, unknown> = {};
+      const isLightweightHint =
+        request.reasoningEffort === "low" || request.reasoningEffort === "minimal";
       if (this.thinkingBudget !== undefined) {
-        thinkingConfig.thinkingBudget = this.thinkingBudget;
+        thinkingConfig.thinkingBudget =
+          isLightweightHint && this.thinkingBudget > 1024
+            ? 1024
+            : this.thinkingBudget;
+      } else if (
+        isLightweightHint &&
+        this.thinkingLevel === undefined &&
+        /^gemini-(?:2\.5|3)/i.test(this.model)
+      ) {
+        thinkingConfig.thinkingBudget = 1024;
       }
       if (this.includeThoughts !== undefined) {
         thinkingConfig.includeThoughts = this.includeThoughts;

@@ -410,5 +410,31 @@ describe("FallbackModelProvider", () => {
     expect(completedAttempt?.ttftMs).toBeGreaterThanOrEqual(0);
     expect(completedAttempt?.durationMs).toBeGreaterThanOrEqual(0);
   });
+
+  it("skips outer candidate retry when inner provider already ran retries (avoids nested amplification)", async () => {
+    const netErr = Object.assign(new Error("Service Unavailable"), { status: 503 });
+    let generateCalls = 0;
+    const innerRetryingProvider: ModelProvider = {
+      id: "openai",
+      capabilities: { streaming: true, toolCalling: true, vision: false, maxContextTokens: 128000 },
+      getLastRetryCount: () => 3,
+      async *generate() {
+        generateCalls++;
+        yield { type: "error", error: netErr };
+      }
+    };
+
+    const fallbackProvider = new FallbackModelProvider({
+      candidates: [{ provider: innerRetryingProvider, maxRetries: 1 }]
+    });
+
+    const events: ModelEvent[] = [];
+    for await (const ev of fallbackProvider.generate({ messages: [] })) {
+      events.push(ev);
+    }
+
+    expect(generateCalls).toBe(1);
+    expect(events.some((e) => e.type === "error")).toBe(true);
+  });
 });
 

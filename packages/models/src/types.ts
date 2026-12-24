@@ -21,8 +21,21 @@ export interface ToolDefinition {
   inputSchema: unknown;
 }
 
+export type ReasoningEffortLevel = "minimal" | "low" | "medium" | "high";
+
+export interface SystemPromptSplit {
+  /** Byte-static prompt prefix suitable for provider prefix caching. */
+  staticPrefix: string;
+  /** Per-task or per-session dynamic suffix appended after the static prefix. */
+  dynamicSuffix?: string;
+}
+
 export interface ModelRequest {
   system?: string;
+  /** Optional split of `system` into a static cacheable prefix and dynamic suffix. */
+  systemPrefixSplit?: SystemPromptSplit;
+  /** Optional per-request reasoning effort hint for lightweight vs complex tasks. */
+  reasoningEffort?: ReasoningEffortLevel;
   messages: ModelMessage[];
   tools?: ToolDefinition[];
 }

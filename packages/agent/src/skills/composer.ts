@@ -24,9 +24,18 @@ export interface ComposeSystemPromptOptions {
   readOnlyTask?: boolean;
 }
 
-export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): string {
+export interface ComposedSystemPromptParts {
+  system: string;
+  staticPrefix: string;
+  dynamicSuffix?: string;
+}
+
+export function composeSystemPromptParts(
+  options: ComposeSystemPromptOptions = {}
+): ComposedSystemPromptParts {
   const base = options.baseSystemPrompt || DEFAULT_SYSTEM_PROMPT;
-  const sections: string[] = [base];
+  const staticSections: string[] = [base];
+  const dynamicSections: string[] = [];
 
   if (options.policies && options.policies.length > 0) {
     const isNonMutationTask =
@@ -55,7 +64,7 @@ export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): s
         }
         return lines.join("\n");
       });
-      sections.push(`## FeCode Agent Policies\n\n${policyBlocks.join("\n\n")}`);
+      staticSections.push(`## FeCode Agent Policies\n\n${policyBlocks.join("\n\n")}`);
     }
   }
 
@@ -124,7 +133,7 @@ export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): s
     }
 
     if (ctxLines.length > 0) {
-      sections.push(
+      dynamicSections.push(
         `## Project Context\n\n${fenceUntrustedContent(ctxLines.join("\n"), {
           source: "project_context"
         })}`
@@ -135,7 +144,7 @@ export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): s
   if (options.explorationResult) {
     if (typeof options.explorationResult === "string") {
       if (options.explorationResult.trim().length > 0) {
-        sections.push(
+        dynamicSections.push(
           `## Repository Exploration\n\n${fenceUntrustedContent(
             options.explorationResult.trim(),
             { source: "repository_exploration" }
@@ -146,7 +155,7 @@ export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): s
       const formatter = new RepositoryExplorationFormatter();
       const formatted = formatter.format(options.explorationResult);
       if (formatted.trim().length > 0) {
-        sections.push(formatted.trim());
+        dynamicSections.push(formatted.trim());
       }
     }
   }
@@ -154,19 +163,19 @@ export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): s
   if (options.codeContext) {
     if (typeof options.codeContext === "string") {
       if (options.codeContext.trim().length > 0) {
-        sections.push(options.codeContext.trim());
+        dynamicSections.push(options.codeContext.trim());
       }
     } else {
       const formatter = new CodeContextFormatter();
       const formatted = formatter.format(options.codeContext);
       if (formatted.trim().length > 0) {
-        sections.push(formatted.trim());
+        dynamicSections.push(formatted.trim());
       }
     }
   }
 
   if (options.activeSkillsContext) {
-    sections.push(options.activeSkillsContext);
+    dynamicSections.push(options.activeSkillsContext);
   } else if (options.activeSkills && options.activeSkills.length > 0) {
     const formatter = new SkillContextFormatter();
     const result = formatter.format(options.activeSkills);
@@ -175,15 +184,26 @@ export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): s
         text: result.content,
         metadata: { activeSkills: options.activeSkills.map((s) => s.name) }
       });
-      sections.push(optimized.text);
+      dynamicSections.push(optimized.text);
     } else {
-      sections.push(result.content);
+      dynamicSections.push(result.content);
     }
   }
 
   if (options.strategyGuidance && options.strategyGuidance.trim().length > 0) {
-    sections.push(`## Execution Strategy Guidance\n\n${options.strategyGuidance.trim()}`);
+    dynamicSections.push(`## Execution Strategy Guidance\n\n${options.strategyGuidance.trim()}`);
   }
 
-  return sections.join("\n\n");
+  const staticPrefix = staticSections.join("\n\n");
+  const dynamicSuffix =
+    dynamicSections.length > 0 ? dynamicSections.join("\n\n") : undefined;
+  return {
+    system: dynamicSuffix ? `${staticPrefix}\n\n${dynamicSuffix}` : staticPrefix,
+    staticPrefix,
+    dynamicSuffix
+  };
+}
+
+export function composeSystemPrompt(options: ComposeSystemPromptOptions = {}): string {
+  return composeSystemPromptParts(options).system;
 }
