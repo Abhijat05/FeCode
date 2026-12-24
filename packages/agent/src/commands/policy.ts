@@ -121,6 +121,97 @@ export function tokenizeCommand(commandStr: string): string[] {
   return tokens;
 }
 
+const GIT_GLOBAL_FLAGS_WITH_ARG = new Set([
+  "-C",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--exec-path"
+]);
+
+function validateCommandSpecificSafety(
+  executable: string,
+  tokens: string[]
+): CommandDecision | null {
+  const execBase = executable.replace(/\\/g, "/").split("/").pop()?.toLowerCase() || "";
+  const args = tokens.slice(1);
+
+  if (execBase === "npx" || execBase === "npx.cmd") {
+    for (const arg of args) {
+      if (!arg.startsWith("-")) break;
+      if (arg === "-c" || arg === "--call" || arg.startsWith("--call=")) {
+        return {
+          type: "denied",
+          executable,
+          reason:
+            "Inline shell execution via 'npx -c / --call' is not permitted by command policy.",
+          code: "COMMAND_NOT_ALLOWED"
+        };
+      }
+    }
+  }
+
+  if (execBase === "git" || execBase === "git.exe") {
+    let i = 0;
+    let subcommand: string | undefined;
+    let subcommandArgs: string[] = [];
+
+    while (i < args.length) {
+      const arg = args[i];
+      if (!arg.startsWith("-")) {
+        subcommand = arg.toLowerCase();
+        subcommandArgs = args.slice(i + 1);
+        break;
+      }
+      if (
+        arg === "-c" ||
+        arg.startsWith("-c") ||
+        arg === "--config-env" ||
+        arg.startsWith("--config-env=")
+      ) {
+        return {
+          type: "denied",
+          executable,
+          reason:
+            "Git inline config overrides (-c / --config-env) are not permitted by command policy.",
+          code: "COMMAND_NOT_ALLOWED"
+        };
+      }
+      if (GIT_GLOBAL_FLAGS_WITH_ARG.has(arg)) {
+        i += 2;
+        continue;
+      }
+      i++;
+    }
+
+    if (subcommand === "diff" && subcommandArgs.includes("--no-index")) {
+      return {
+        type: "denied",
+        executable,
+        reason:
+          "Using 'git diff --no-index' to inspect untracked paths is not permitted by command policy. Use 'read_file' instead.",
+        code: "COMMAND_NOT_ALLOWED"
+      };
+    }
+
+    if (
+      (subcommand === "commit" || subcommand === "push") &&
+      subcommandArgs.includes("--no-verify")
+    ) {
+      return {
+        type: "denied",
+        executable,
+        reason:
+          "Bypassing git hooks with '--no-verify' is not permitted by command policy.",
+        code: "COMMAND_NOT_ALLOWED"
+      };
+    }
+  }
+
+  return null;
+}
+
 export class DefaultCommandPolicy implements CommandPolicy {
   private readonly allowedExecutables: Set<string>;
   private readonly platform: string;
@@ -186,6 +277,11 @@ export class DefaultCommandPolicy implements CommandPolicy {
         reason: `Executable '${executable}' is not permitted by command policy.${hint}`,
         code: "COMMAND_NOT_ALLOWED"
       };
+    }
+
+    const safetyDecision = validateCommandSpecificSafety(executable, tokens);
+    if (safetyDecision) {
+      return safetyDecision;
     }
 
     return {

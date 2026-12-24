@@ -3,6 +3,7 @@ import { killProcessTree } from "./processTree.js";
 import { DefaultCommandPolicy, hasUnquotedForbiddenChars } from "./policy.js";
 import { resolveTrustedExecutable, rewriteCommandExecutable } from "./executableResolver.js";
 import { sanitizeCommandOutput } from "./outputSanitizer.js";
+import { isReadOnlyGitInspectCommand } from "./failureDetector.js";
 import { cleanStaleGitLock } from "../git/gitLockUtils.js";
 import { GitExecutionQueue } from "../git/gitQueue.js";
 import type {
@@ -162,8 +163,23 @@ export class NodeCommandExecutor implements CommandExecutor {
       options.maxTotalTimeoutMs ?? Math.max(timeoutMs * 10, 300000);
     const maxOutputBytes = options.maxOutputBytes ?? 1024 * 1024;
     const childEnv = prepareChildEnvironment(options.env);
+    const lowerExec = executable.toLowerCase();
     const isGit =
-      executable.toLowerCase() === "git" || command.trim().startsWith("git ");
+      lowerExec === "git" || lowerExec === "git.exe" || command.trim().startsWith("git ");
+    const isReadOnlyGit = isGit && isReadOnlyGitInspectCommand(command);
+
+    if (isGit) {
+      // Prevent git pagers or credential prompts from blocking non-interactive agent runs
+      childEnv.GIT_PAGER = "cat";
+      childEnv.GIT_TERMINAL_PROMPT = "0";
+    } else if (
+      ["npm", "npx", "pnpm", "yarn", "bun"].includes(lowerExec) &&
+      /\b(?:test|vitest|jest)\b/i.test(command) &&
+      !childEnv.CI
+    ) {
+      // Force non-interactive test runner mode to prevent watch-mode hangs
+      childEnv.CI = "true";
+    }
 
     if (options.signal?.aborted) {
       if (isGit) {
@@ -252,7 +268,18 @@ export class NodeCommandExecutor implements CommandExecutor {
             windowsHide: true
           });
         } else {
-          child = spawn(resolvedExec, args, {
+          const spawnArgs = isReadOnlyGit
+            ? [
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "protocol.ext.allow=never",
+                "-c",
+                "core.gitProxy=",
+                ...args
+              ]
+            : args;
+          child = spawn(resolvedExec, spawnArgs, {
             cwd: options.cwd,
             env: childEnv,
             shell: false,

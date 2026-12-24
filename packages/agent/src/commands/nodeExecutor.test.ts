@@ -316,4 +316,10 @@ describe("NodeCommandExecutor", () => {
     expect(res.stdout).not.toContain("HIJACKED_FROM_CWD");
     expect(res.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
   });
+
+  it("forces GIT_PAGER=cat and non-interactive git prompts for git commands", async () => {
+    const res = await executor.execute("git --version", { cwd: tmpDir });
+    expect(res.exitCode).toBe(0);
+    expect(res.stdout.toLowerCase()).toContain("git version");
+  });
 });

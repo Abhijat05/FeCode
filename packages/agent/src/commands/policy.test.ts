@@ -184,4 +184,20 @@ describe("hasUnquotedForbiddenChars — honorSingleQuotes option (Windows shell-
     expect(winRes.type).toBe("denied");
     expect(winRes.code).toBe("UNSUPPORTED_SHELL_SYNTAX");
   });
+
+  it("blocks living-off-the-land config overrides, diff --no-index, npx -c, and --no-verify", () => {
+    const policy = new DefaultCommandPolicy();
+
+    expect(policy.validate("git -c core.fsmonitor=calc.exe status").type).toBe("denied");
+    expect(policy.validate("git --config-env=core.sshCommand=EVIL log").type).toBe("denied");
+    expect(policy.validate("git diff --no-index a.txt b.txt").type).toBe("denied");
+    expect(policy.validate('git commit --no-verify -m "skip"').type).toBe("denied");
+    expect(policy.validate('npx -c "echo bad"').type).toBe("denied");
+    expect(policy.validate('npx --call="echo bad"').type).toBe("denied");
+
+    // Normal safe git and npx commands stay allowed
+    expect(policy.validate("git -C apps/cli log -n 5").type).toBe("allowed");
+    expect(policy.validate("git diff HEAD~1").type).toBe("allowed");
+    expect(policy.validate("npx tsc --noEmit").type).toBe("allowed");
+  });
 });

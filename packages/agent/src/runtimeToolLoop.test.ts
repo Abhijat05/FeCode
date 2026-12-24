@@ -658,5 +658,99 @@ describe("AgentRuntime Tool Loop", () => {
       .join("");
     expect(textOutput).toContain("Visible answer after nudge.");
   });
+
+  it("memoizes duplicate in-context read calls across turns and stops non-consecutive alternating loops", async () => {
+    let diskReadCount = 0;
+    const registry = new DefaultToolRegistry();
+    registry.register({
+      name: "read_file",
+      description: "Read file",
+      permissionCategory: "read",
+      inputSchema: { type: "object", properties: { path: { type: "string" }, startLine: { type: "number" } } },
+      execute: async (args: unknown) => {
+        diskReadCount++;
+        return { success: true, output: { path: (args as { path?: string }).path, content: "const x = 1;" } };
+      }
+    });
+
+    const provider = new MockToolModelProvider();
+    let turn = 0;
+    provider.generateFn = async function* () {
+      turn++;
+      if (turn === 1) {
+        yield { type: "tool_call", call: { id: "r1", name: "read_file", arguments: { path: "a.ts", startLine: 1 } } };
+      } else if (turn === 2) {
+        yield { type: "tool_call", call: { id: "r2", name: "read_file", arguments: { path: "b.ts" } } };
+      } else if (turn === 3) {
+        // Non-consecutive repeat of a.ts with reversed key order -> in-context cache hit (no disk read)
+        yield { type: "tool_call", call: { id: "r3", name: "read_file", arguments: { startLine: 1, path: "a.ts" } } };
+      } else if (turn === 4) {
+        // 3rd call exceeds maxIdenticalToolCalls=2 -> REPEATED_CALL_LOOP
+        yield { type: "tool_call", call: { id: "r4", name: "read_file", arguments: { path: "a.ts", startLine: 1 } } };
+      } else {
+        yield { type: "text_delta", content: "Stopped repeating reads." };
+      }
+      yield { type: "completed" };
+    };
+
+    const runtime = new AgentRuntime(provider, { registry, maxIdenticalToolCalls: 2 });
+    const events: AgentEvent[] = [];
+    for await (const ev of runtime.run({ message: "Inspect a.ts and b.ts", cwd: process.cwd() })) {
+      events.push(ev);
+    }
+
+    // Only 2 actual disk reads (a.ts once, b.ts once) despite 4 read_file calls
+    expect(diskReadCount).toBe(2);
+
+    const r3 = events.find((e) => e.type === "tool_result" && e.callId === "r3");
+    expect(r3?.type).toBe("tool_result");
+    if (r3?.type === "tool_result") {
+      expect(r3.result.success).toBe(true);
+      expect((r3.result.output as { cached?: boolean }).cached).toBe(true);
+    }
+
+    const r4 = events.find((e) => e.type === "tool_result" && e.callId === "r4");
+    expect(r4?.type).toBe("tool_result");
+    if (r4?.type === "tool_result") {
+      expect(r4.result.success).toBe(false);
+      expect(r4.result.error?.code).toBe("REPEATED_CALL_LOOP");
+    }
+  });
+
+  it("caps git_inspect tasks to the adaptive 12-turn budget instead of running 50 turns", async () => {
+    const registry = new DefaultToolRegistry();
+    registry.register(new MockEchoTool());
+
+    const provider = new MockToolModelProvider();
+    const requests: ModelRequest[] = [];
+    let turn = 0;
+    provider.generateFn = async function* (req: ModelRequest) {
+      turn++;
+      requests.push(req);
+      if (turn <= 12) {
+        yield {
+          type: "tool_call",
+          call: { id: `git-turn-${turn}`, name: "echo", arguments: { message: `step-${turn}` } }
+        };
+      } else {
+        yield { type: "text_delta", content: "Synthesized git answer at turn cap." };
+      }
+      yield { type: "completed" };
+    };
+
+    const runtime = new AgentRuntime(provider, { registry });
+    const events: AgentEvent[] = [];
+    for await (const ev of runtime.run({
+      message: "Check git log and tell me what commit has problem.",
+      cwd: process.cwd()
+    })) {
+      events.push(ev);
+    }
+
+    // 12 tool turns + 1 forced tool-free final synthesis turn = 13 total requests (not 50)
+    expect(requests).toHaveLength(13);
+    expect(requests[12].tools).toBeUndefined();
+    expect(events.some((e) => e.type === "done")).toBe(true);
+  });
 });
 

@@ -158,6 +158,38 @@ import {
   failPlanStep
 } from "./planning/taskPlan.js";
 
+function sortJsonKeys(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (seen.has(value)) {
+    return "[Circular]";
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => sortJsonKeys(item, seen));
+  }
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+    sorted[key] = sortJsonKeys((value as Record<string, unknown>)[key], seen);
+  }
+  return sorted;
+}
+
+function canonicalizeToolCallKey(name: string, args: unknown): string {
+  try {
+    return `${name}::${JSON.stringify(sortJsonKeys(args ?? {}))}`;
+  } catch {
+    return `${name}::${String(args)}`;
+  }
+}
+
+const READ_ONLY_MEMOIZABLE_TOOLS = new Set([
+  "read_file",
+  "list_directory",
+  "search_files"
+]);
+
 export interface AgentRuntimeOptions {
   systemPrompt?: string;
   sessionId?: string;
@@ -213,6 +245,7 @@ export class AgentRuntime implements Agent {
   private readonly maxVerificationAttempts: number;
   private readonly maxIdenticalToolCalls: number;
   private readonly maxTurns: number;
+  private readonly hasExplicitMaxTurns: boolean;
   private readonly emitRunEvents: boolean;
   private readonly projectContext?: ProjectContext;
   private readonly skillRegistry?: SkillRegistry;
@@ -255,6 +288,9 @@ export class AgentRuntime implements Agent {
   private activeController: AbortController | null = null;
   private lastToolCallKey: string | null = null;
   private consecutiveToolCallCount: number = 0;
+  private readonly runToolCallCounts: Map<string, number> = new Map();
+  private readonly readToolCallRecordIds: Map<string, string> = new Map();
+  private lastModelUncompactedToolIds: Set<string> = new Set();
   private haltToolExecutionForRun: boolean = false;
   private haltToolExecutionReason?: string;
 
@@ -269,6 +305,7 @@ export class AgentRuntime implements Agent {
     this.approvalResolver = options.approvalResolver;
     this.maxVerificationAttempts = options.maxVerificationAttempts ?? 3;
     this.maxIdenticalToolCalls = options.maxIdenticalToolCalls ?? 3;
+    this.hasExplicitMaxTurns = options.maxTurns !== undefined;
     this.maxTurns = options.maxTurns ?? 50;
     this.eagerToolDispatch =
       options.eagerToolDispatch ??
@@ -1140,6 +1177,9 @@ export class AgentRuntime implements Agent {
     this.completionTracker.setRequest(input.message);
     this.lastToolCallKey = null;
     this.consecutiveToolCallCount = 0;
+    this.runToolCallCounts.clear();
+    this.readToolCallRecordIds.clear();
+    this.lastModelUncompactedToolIds.clear();
     this.haltToolExecutionForRun = false;
     this.haltToolExecutionReason = undefined;
     this.state.verificationAttempts = 0;
@@ -1350,13 +1390,14 @@ export class AgentRuntime implements Agent {
       readOnlyTask: decision.readOnly
     });
 
+    const effectiveMaxTurns = this.resolveTurnBudget(decision);
     let turnCount = 0;
     let emptyToolNudgeSent = false;
     let hasEmittedCompactedNotice = false;
     let forceFinalResponse = false;
     let finalSynthesisExecuted = false;
     try {
-      while (turnCount < this.maxTurns || (forceFinalResponse && !finalSynthesisExecuted)) {
+      while (turnCount < effectiveMaxTurns || (forceFinalResponse && !finalSynthesisExecuted)) {
         const isForcedFinalTurn = forceFinalResponse;
         if (isForcedFinalTurn) {
           finalSynthesisExecuted = true;
@@ -1389,6 +1430,16 @@ export class AgentRuntime implements Agent {
           maxBudgetTokens
         );
         const modelMessages = optimization.messages;
+        this.lastModelUncompactedToolIds = new Set(
+          modelMessages
+            .filter(
+              (m) =>
+                m.role === "tool" &&
+                Boolean(m.toolCallId) &&
+                !m.content?.includes("omitted for context budget")
+            )
+            .map((m) => m.toolCallId!)
+        );
 
         if (optimization.compacted && !hasEmittedCompactedNotice) {
           hasEmittedCompactedNotice = true;
@@ -1687,7 +1738,7 @@ export class AgentRuntime implements Agent {
         } else {
           const fallbackMessage = isForcedFinalTurn
             ? this.buildDeterministicStopSummary(
-                this.haltToolExecutionReason || `Maximum turn limit (${this.maxTurns}) reached`
+                this.haltToolExecutionReason || `Maximum turn limit (${effectiveMaxTurns}) reached`
               )
             : "I didn't receive a response from the model. Context limits may have been reached or the model returned an empty response. Please try rephrasing your request or narrowing the scope.";
           yield { type: "text", content: fallbackMessage };
@@ -1774,14 +1825,14 @@ export class AgentRuntime implements Agent {
 
         if (this.haltToolExecutionForRun) {
           forceFinalResponse = true;
-        } else if (turnCount >= this.maxTurns && !forceFinalResponse) {
+        } else if (turnCount >= effectiveMaxTurns && !forceFinalResponse) {
           forceFinalResponse = true;
           this.haltToolExecutionForRun = true;
-          this.haltToolExecutionReason = `Reached maximum turn limit (${this.maxTurns})`;
+          this.haltToolExecutionReason = `Reached maximum turn limit (${effectiveMaxTurns})`;
           this.completionTracker.recordBlocked(this.haltToolExecutionReason);
           this.state.messages.push({
             role: "user",
-            content: `[SYSTEM NOTICE] Maximum turn limit (${this.maxTurns}) reached. Do not call any tools. Summarize your verified findings, modified files, and any unresolved issues clearly for the user.`
+            content: `[SYSTEM NOTICE] Maximum turn limit (${effectiveMaxTurns}) reached. Do not call any tools. Summarize your verified findings, modified files, and any unresolved issues clearly for the user.`
           });
         }
       }
@@ -1876,6 +1927,28 @@ export class AgentRuntime implements Agent {
     }
   }
 
+
+  private resolveTurnBudget(
+    decision: import("./strategy/types.js").AgentExecutionDecision
+  ): number {
+    if (this.hasExplicitMaxTurns) {
+      return this.maxTurns;
+    }
+    switch (decision.taskKind) {
+      case "conceptual":
+        return Math.min(this.maxTurns, 4);
+      case "git_inspect":
+        return Math.min(this.maxTurns, 12);
+      case "code_inspect":
+      case "explore":
+      case "verify":
+        return Math.min(this.maxTurns, 20);
+      case "implement":
+        return decision.requiresPlanning ? this.maxTurns : Math.min(this.maxTurns, 30);
+      default:
+        return this.maxTurns;
+    }
+  }
 
   private async *emitHaltedToolResult(call: ToolCall): AsyncGenerator<AgentEvent> {
     const reason =
@@ -1992,7 +2065,7 @@ export class AgentRuntime implements Agent {
       }
     };
 
-    const callKey = `${normalizedCall.name}::${JSON.stringify(normalizedCall.arguments || {})}`;
+    const callKey = canonicalizeToolCallKey(normalizedCall.name, normalizedCall.arguments);
     if (this.lastToolCallKey === callKey) {
       this.consecutiveToolCallCount++;
     } else {
@@ -2000,6 +2073,26 @@ export class AgentRuntime implements Agent {
       this.consecutiveToolCallCount = 1;
     }
 
+    const cmdArg =
+      normalizedCall.name === "execute_command"
+        ? ((normalizedCall.arguments || {}) as { command?: string }).command || ""
+        : "";
+    const isReadOnlyMemoizable =
+      READ_ONLY_MEMOIZABLE_TOOLS.has(normalizedCall.name) ||
+      (normalizedCall.name === "execute_command" &&
+        isReadOnlyGitInspectCommand(cmdArg));
+
+    const priorReadCallId = isReadOnlyMemoizable
+      ? this.readToolCallRecordIds.get(callKey)
+      : undefined;
+    const hasInContextReadCache = Boolean(
+      priorReadCallId && this.lastModelUncompactedToolIds.has(priorReadCallId)
+    );
+
+    const nextRunCallCount = (this.runToolCallCounts.get(callKey) ?? 0) + 1;
+    this.runToolCallCounts.set(callKey, nextRunCallCount);
+
+    let executedReadCacheHit = false;
     if (argumentParseError) {
       result = {
         success: false,
@@ -2008,12 +2101,25 @@ export class AgentRuntime implements Agent {
           code: "INVALID_ARGUMENT"
         }
       };
-    } else if (this.consecutiveToolCallCount > this.maxIdenticalToolCalls) {
+    } else if (
+      this.consecutiveToolCallCount > this.maxIdenticalToolCalls ||
+      nextRunCallCount > this.maxIdenticalToolCalls
+    ) {
       result = {
         success: false,
         error: {
-          message: `Repeated identical tool call loop detected (${normalizedCall.name} called ${this.consecutiveToolCallCount} times with identical arguments). Modify parameters, broaden search, or proceed with an alternative approach.`,
+          message: `Repeated identical tool call loop detected (${normalizedCall.name} called ${Math.max(this.consecutiveToolCallCount, nextRunCallCount)} times with identical arguments). Modify parameters, broaden search, or proceed with an alternative approach.`,
           code: "REPEATED_CALL_LOOP"
+        }
+      };
+    } else if (hasInContextReadCache) {
+      executedReadCacheHit = true;
+      result = {
+        success: true,
+        output: {
+          cached: true,
+          priorCallId: priorReadCallId,
+          message: `Identical ${normalizedCall.name} result from call '${priorReadCallId}' is already present in active context with no intervening workspace edits. Reuse that output or query a different target/range.`
         }
       };
     } else if (!tool) {
@@ -2405,13 +2511,33 @@ export class AgentRuntime implements Agent {
       content: toolResultContent
     });
 
-    // Invalidate repository exploration & code context caches if file was modified
+    if (
+      isReadOnlyMemoizable &&
+      result.success &&
+      !executedReadCacheHit &&
+      !this.readToolCallRecordIds.has(callKey)
+    ) {
+      this.readToolCallRecordIds.set(callKey, call.id);
+    }
+
+    // Invalidate read caches if a non-read-only command succeeded (may modify files/state)
+    if (
+      result.success &&
+      call.name === "execute_command" &&
+      !isReadOnlyGitInspectCommand(cmdArg)
+    ) {
+      this.readToolCallRecordIds.clear();
+    }
+
+    // Invalidate repository exploration, code context, and loop counters if file was modified
     if (
       result.success &&
       (call.name === "write_file" || call.name === "edit_file")
     ) {
       this.lastToolCallKey = null;
       this.consecutiveToolCallCount = 0;
+      this.runToolCallCounts.clear();
+      this.readToolCallRecordIds.clear();
       const targetPath = (call.arguments as { path?: string })?.path;
 
       const output = result.output as {
