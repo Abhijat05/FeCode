@@ -48,6 +48,7 @@ export interface ApprovalPromptProps {
   defaultIndex?: number;
   isScrolled?: boolean;
   terminalRows?: number;
+  columns?: number;
 }
 
 export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
@@ -73,7 +74,8 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
   onSubmit,
   defaultIndex,
   isScrolled = false,
-  terminalRows
+  terminalRows,
+  columns: explicitColumns
 }) => {
   const [selectedIndex, setSelectedIndex] = useState<number>(defaultIndex ?? 1);
   const [diffOffset, setDiffOffset] = useState<number>(0);
@@ -86,7 +88,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
   }, [requestId, _checkpointId, toolName, command, target, rawArguments, toolArguments, defaultIndex]);
 
   const { stdout } = useStdout();
-  const cols = stdout?.columns ?? 80;
+  const cols = explicitColumns ?? stdout?.columns ?? 80;
   const effectiveRows =
     terminalRows ??
     (typeof process !== "undefined" && process.stdout?.rows
@@ -272,6 +274,63 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
     }
   };
 
+  const renderDiffBox = (diffText: string, keyPrefix: string, marginY: number = 0) => {
+    const lines = diffText.split(/\r?\n/);
+    const visibleLines = lines.slice(diffOffset, diffOffset + maxDiffVisible);
+    const localMaxOffset = Math.max(0, lines.length - maxDiffVisible);
+    const earlierCount = diffOffset;
+    const moreCount = Math.max(0, lines.length - (diffOffset + maxDiffVisible));
+    return (
+      <Box
+        borderStyle="single"
+        borderColor="gray"
+        paddingX={1}
+        marginY={marginY}
+        flexDirection="column"
+      >
+        {visibleLines.map((line, lIdx) => {
+          const isAdd = line.startsWith("+") && !line.startsWith("+++");
+          const isDel = line.startsWith("-") && !line.startsWith("---");
+          return (
+            <Text
+              key={`${keyPrefix}-${lIdx}`}
+              color={isAdd ? "green" : isDel ? "red" : "gray"}
+              wrap="wrap"
+            >
+              {sanitizeUiText(line)}
+            </Text>
+          );
+        })}
+        {localMaxOffset > 0 && (
+          <Box
+            marginTop={0}
+            flexDirection="row"
+            flexWrap="wrap"
+            justifyContent="space-between"
+            columnGap={2}
+          >
+            {earlierCount > 0 ? (
+              <Box flexShrink={0}>
+                <Text color="gray">▲ {earlierCount} earlier</Text>
+              </Box>
+            ) : null}
+            <Box flexShrink={0}>
+              <Text color="cyan" dimColor>
+                Lines {diffOffset + 1}–{Math.min(lines.length, diffOffset + maxDiffVisible)} of {lines.length}
+                {cols >= 58 ? " [↑/↓ or [/]]" : ""}
+              </Text>
+            </Box>
+            {moreCount > 0 ? (
+              <Box flexShrink={0}>
+                <Text color="gray">▼ {moreCount} more</Text>
+              </Box>
+            ) : null}
+          </Box>
+        )}
+      </Box>
+    );
+  };
+
   return (
     <Box
       flexDirection="column"
@@ -280,11 +339,19 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
       paddingX={1}
       marginY={effectiveRows <= 26 ? 0 : 1}
     >
-      <Box marginBottom={0} justifyContent="space-between">
-        <Text bold color="yellow">
-          {sanitizeUiText(getHeaderTitle(), { singleLine: true })}
-        </Text>
-        <Box>
+      <Box
+        marginBottom={0}
+        flexDirection="row"
+        flexWrap="wrap"
+        justifyContent="space-between"
+        columnGap={2}
+      >
+        <Box flexShrink={1}>
+          <Text bold color="yellow">
+            {sanitizeUiText(getHeaderTitle(), { singleLine: true })}
+          </Text>
+        </Box>
+        <Box flexShrink={0}>
           <Text color="gray">Risk: </Text>
           <Text bold color={getRiskColor(riskLevel)}>
             {riskLevel.toLowerCase()}
@@ -382,11 +449,15 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
         <Box flexDirection="column" marginTop={0}>
           <Text color="gray">Arguments:</Text>
           {extraArgEntries.map(([key, val]) => (
-            <Box key={`arg-${key}`} marginLeft={2}>
-              <Text color="cyan">{sanitizeUiText(key, { singleLine: true })}: </Text>
-              <Text color="white">
-                {truncateText(sanitizeUiText(val, { singleLine: true }), Math.max(60, (cols - 12) * 2))}
-              </Text>
+            <Box key={`arg-${key}`} marginLeft={2} flexDirection="row">
+              <Box flexShrink={0}>
+                <Text color="cyan">{sanitizeUiText(key, { singleLine: true })}: </Text>
+              </Box>
+              <Box flexShrink={1}>
+                <Text color="white" wrap="wrap">
+                  {truncateText(sanitizeUiText(val, { singleLine: true }), Math.max(40, (cols - 16) * 2))}
+                </Text>
+              </Box>
             </Box>
           ))}
         </Box>
@@ -394,9 +465,11 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
 
       {reason && (
         <Box marginTop={0}>
-          <Text color="gray">Reason: </Text>
-          <Text color="white">
-            {truncateText(sanitizeUiText(reason, { singleLine: true }).replace(/\s+/g, " ").trim(), Math.max(40, (cols - 14) * 2))}
+          <Text wrap="wrap">
+            <Text color="gray">Reason: </Text>
+            <Text color="white">
+              {truncateText(sanitizeUiText(reason, { singleLine: true }).replace(/\s+/g, " ").trim(), Math.max(40, (cols - 14) * 2))}
+            </Text>
           </Text>
         </Box>
       )}
@@ -405,15 +478,21 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
         <Box flexDirection="column" marginTop={0}>
           <Text color="gray">Files / Resources ({affectedTargets.length}):</Text>
           {affectedTargets.slice(0, maxVisibleTargets).map((t, i) => (
-            <Text key={`target-${i}`} color="cyan">
-              {"  "}• {sanitizeUiText(t, { singleLine: true })}
-            </Text>
+            <Box key={`target-${i}`} marginLeft={2} flexDirection="row">
+              <Box flexShrink={0}>
+                <Text color="cyan">{symbols.bullet} </Text>
+              </Box>
+              <Box flexShrink={1}>
+                <Text color="cyan" wrap="wrap">{sanitizeUiText(t, { singleLine: true })}</Text>
+              </Box>
+            </Box>
           ))}
           {affectedTargets.length > maxVisibleTargets && (
-            <Text color="gray">
-              {"  "}
-              {symbols.ellipsis} and {affectedTargets.length - maxVisibleTargets} more
-            </Text>
+            <Box marginLeft={2}>
+              <Text color="gray">
+                {symbols.ellipsis} and {affectedTargets.length - maxVisibleTargets} more
+              </Text>
+            </Box>
           )}
         </Box>
       )}
@@ -426,116 +505,50 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({
           </Text>
           {changeReview.files.map((cf, idx) => (
             <Box key={`cf-${idx}`} flexDirection="column" marginLeft={1}>
-              <Box>
-                <Text color="white">{sanitizeUiText(cf.path, { singleLine: true })}</Text>
+              <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
+                <Box flexShrink={1}>
+                  <Text color="white" wrap="wrap">{sanitizeUiText(cf.path, { singleLine: true })}</Text>
+                </Box>
                 {cf.additions !== undefined && cf.deletions !== undefined && (
-                  <Text color="gray">
-                    {" "}
-                    Change: +{cf.additions} -{cf.deletions}
-                  </Text>
+                  <Box flexShrink={0}>
+                    <Text color="gray">
+                      Change: +{cf.additions} -{cf.deletions}
+                    </Text>
+                  </Box>
                 )}
               </Box>
-              {cf.diff && (
-                <Box
-                  borderStyle="single"
-                  borderColor="gray"
-                  paddingX={1}
-                  marginY={0}
-                  flexDirection="column"
-                >
-                  {cf.diff.split(/\r?\n/).slice(diffOffset, diffOffset + maxDiffVisible).map((line, lIdx) => {
-                    const isAdd = line.startsWith("+") && !line.startsWith("+++");
-                    const isDel = line.startsWith("-") && !line.startsWith("---");
-                    return (
-                      <Text
-                        key={`diff-${lIdx}`}
-                        color={isAdd ? "green" : isDel ? "red" : "gray"}
-                      >
-                        {sanitizeUiText(line)}
-                      </Text>
-                    );
-                  })}
-                  {maxDiffOffset > 0 && (
-                    <Box marginTop={0} justifyContent="space-between">
-                      <Text color="gray">
-                        {diffOffset > 0 ? `▲ ... ${diffOffset} earlier lines` : " "}
-                      </Text>
-                      <Text color="cyan" dimColor>
-                        Lines {diffOffset + 1}–{Math.min(diffLines.length, diffOffset + maxDiffVisible)} of {diffLines.length} [↑/↓ or [/] to scroll]
-                      </Text>
-                      <Text color="gray">
-                        {diffOffset + maxDiffVisible < diffLines.length
-                          ? `▼ ... ${diffLines.length - (diffOffset + maxDiffVisible)} more lines`
-                          : " "}
-                      </Text>
-                    </Box>
-                  )}
-                </Box>
-              )}
+              {cf.diff && renderDiffBox(cf.diff, `diff-${idx}`, 0)}
             </Box>
           ))}
         </Box>
       )}
 
       {/* Direct Diff rendering if provided */}
-      {diff && !changeReview && (
-        <Box
-          borderStyle="single"
-          borderColor="gray"
-          paddingX={1}
-          marginY={1}
-          flexDirection="column"
-        >
-          {diffLines.slice(diffOffset, diffOffset + maxDiffVisible).map((line, lIdx) => {
-            const isAdd = line.startsWith("+") && !line.startsWith("+++");
-            const isDel = line.startsWith("-") && !line.startsWith("---");
-            return (
-              <Text
-                key={`diff-raw-${lIdx}`}
-                color={isAdd ? "green" : isDel ? "red" : "gray"}
-              >
-                {sanitizeUiText(line)}
-              </Text>
-            );
-          })}
-          {maxDiffOffset > 0 && (
-            <Box marginTop={0} justifyContent="space-between">
-              <Text color="gray">
-                {diffOffset > 0 ? `▲ ... ${diffOffset} earlier lines` : " "}
-              </Text>
-              <Text color="cyan" dimColor>
-                Lines {diffOffset + 1}–{Math.min(diffLines.length, diffOffset + maxDiffVisible)} of {diffLines.length} [↑/↓ or [/] to scroll]
-              </Text>
-              <Text color="gray">
-                {diffOffset + maxDiffVisible < diffLines.length
-                  ? `▼ ... ${diffLines.length - (diffOffset + maxDiffVisible)} more lines`
-                  : " "}
-              </Text>
-            </Box>
-          )}
-        </Box>
-      )}
+      {diff && !changeReview && renderDiffBox(diff, "diff-raw", 1)}
 
       {/* Approval Selection Prompt with Interactive Arrow Navigation */}
       <Box marginTop={1} flexDirection="column">
-        <Box>
-          <Text
-            color={selectedIndex === 0 ? "green" : "gray"}
-            bold={selectedIndex === 0}
-          >
-            {selectedIndex === 0 ? "● Yes (Approve)" : "○ Yes (Approve)"}
-          </Text>
-          <Text>   </Text>
-          <Text
-            color={selectedIndex === 1 ? "red" : "gray"}
-            bold={selectedIndex === 1}
-          >
-            {selectedIndex === 1 ? "● No (Deny)" : "○ No (Deny)"}
-          </Text>
+        <Box flexDirection="row" flexWrap="wrap" columnGap={3}>
+          <Box flexShrink={0}>
+            <Text
+              color={selectedIndex === 0 ? "green" : "gray"}
+              bold={selectedIndex === 0}
+            >
+              {selectedIndex === 0 ? "● Yes (Approve)" : "○ Yes (Approve)"}
+            </Text>
+          </Box>
+          <Box flexShrink={0}>
+            <Text
+              color={selectedIndex === 1 ? "red" : "gray"}
+              bold={selectedIndex === 1}
+            >
+              {selectedIndex === 1 ? "● No (Deny)" : "○ No (Deny)"}
+            </Text>
+          </Box>
         </Box>
         <Box marginTop={0}>
           <Text color="gray" dimColor>
-            ←/→ to select · Enter to confirm · y/n
+            {cols < 46 ? "←/→ select · Enter · y/n" : "←/→ to select · Enter to confirm · y/n"}
           </Text>
         </Box>
       </Box>

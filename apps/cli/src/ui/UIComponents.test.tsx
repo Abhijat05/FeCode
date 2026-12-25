@@ -1079,6 +1079,30 @@ describe("Phase 5AD: Modular UI Components", () => {
     unmount();
   });
 
+  it("keeps ApprovalPrompt diff pagination and options clean on narrow 48-column viewports", async () => {
+    const longDiff = Array.from({ length: 25 }, (_, i) => `+line ${i + 1}`).join("\n");
+    const { lastFrame, stdin, unmount } = render(
+      <Box width={48}>
+        <ApprovalPrompt
+          toolName="edit_file"
+          diff={longDiff}
+          columns={48}
+          onSubmit={() => {}}
+        />
+      </Box>
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    stdin.write("]");
+    await new Promise((r) => setTimeout(r, 50));
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("▲ 1 earlier");
+    expect(frame).toContain("Lines 2–16 of 25");
+    expect(frame).toContain("▼ 9 more");
+    expect(frame).toContain("● No (Deny)");
+    expect(frame).not.toContain("Risk:\nelevated");
+    unmount();
+  });
+
   it("caps large affectedTargets lists in ApprovalPrompt with overflow cue", () => {
     const { lastFrame, unmount } = render(
       <ApprovalPrompt
