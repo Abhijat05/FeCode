@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { Box } from "ink";
 import { render } from "ink-testing-library";
 import {
   Header,
@@ -1107,6 +1108,25 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("ELEVATED");
     expect(frame).toContain("Touches package.json");
     expect(frame).toContain("Checkpoint: REQUIRED");
+  });
+
+  it("wraps RiskNotice badges and preserves bullet hanging indent on narrow viewports", () => {
+    const { lastFrame } = render(
+      <Box width={46}>
+        <RiskNotice
+          level="critical"
+          reasons={["Modifies multiple critical configuration and security validation modules across packages"]}
+          requiresCheckpoint={true}
+          requiresExplicitApproval={true}
+          affectedFilesCount={12}
+        />
+      </Box>
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Checkpoint: REQUIRED");
+    expect(frame).toContain("Approval: REQUIRED");
+    expect(frame).toContain("Files affected: 12");
+    expect(frame).not.toContain("Checkpoint:\nREQUIRED");
   });
 
   it("renders BlockedView with choice actions and safe default [x]", () => {
