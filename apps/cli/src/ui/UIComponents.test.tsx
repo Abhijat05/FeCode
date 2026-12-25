@@ -1338,6 +1338,44 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).not.toContain("Task 6 ");
   });
 
+  it("stacks long runId and summary cleanly on 50-column viewports without clipping TIME or runId", () => {
+    const fullId = "run-mj1abc2d-9x7y5-extra";
+    const { lastFrame } = render(
+      <RunHistoryView
+        terminalColumns={50}
+        runs={[
+          {
+            runId: fullId,
+            status: "completed",
+            userRequestSummary: "Refactor authentication session handling",
+            durationMs: 12000
+          }
+        ]}
+      />
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain(fullId);
+    expect(frame).toContain("12s");
+    expect(frame).toContain("Refactor");
+  });
+
+  it("scrolls long formattedOutput in RunHistoryView with visible line cue", async () => {
+    const output = Array.from({ length: 20 }, (_, i) => `Run entry line ${i + 1}`).join("\n");
+    const { lastFrame, stdin } = render(
+      <RunHistoryView formattedOutput={output} terminalRows={14} terminalColumns={70} />
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    let frame = lastFrame() ?? "";
+    expect(frame).toContain("Lines 1–6 of 20");
+    expect(frame).toContain("Run entry line 1");
+    expect(frame).not.toContain("Run entry line 10");
+
+    stdin.write("\u001B[B");
+    await new Promise((r) => setTimeout(r, 50));
+    frame = lastFrame() ?? "";
+    expect(frame).toContain("Lines 2–7 of 20");
+  });
+
   it("renders WorkspaceStatus with git branch and status details", () => {
     const { lastFrame } = render(
       <WorkspaceStatus
