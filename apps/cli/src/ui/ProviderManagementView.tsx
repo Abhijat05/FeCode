@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Box, Text, useInput } from "ink";
+import { Box, Text, useInput, useStdout } from "ink";
 import { symbols } from "./symbols.js";
 import type {
   StoredProviderProfile,
@@ -54,16 +54,9 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
   terminalColumns,
   terminalRows
 }) => {
-  const effectiveTerminalColumns =
-    terminalColumns ??
-    (typeof process !== "undefined" && process.stdout?.columns
-      ? process.stdout.columns
-      : 80);
-  const effectiveTerminalRows =
-    terminalRows ??
-    (typeof process !== "undefined" && process.stdout?.rows
-      ? process.stdout.rows
-      : 24);
+  const { stdout } = useStdout();
+  const effectiveTerminalColumns = terminalColumns ?? stdout?.columns ?? 80;
+  const effectiveTerminalRows = terminalRows ?? stdout?.rows ?? 24;
   const [mode, setMode] = useState<"onboarding-select" | "list" | "form" | "testing" | "show" | "confirm-delete">(
     initialMode === "onboarding" || initialMode === "add"
       ? "onboarding-select"
@@ -1051,27 +1044,56 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
         paddingY={0}
         marginY={0}
       >
-        <Box marginBottom={0}>
+        <Box marginBottom={1}>
           <Text bold color="cyan">Provider Profile Details</Text>
           <Text color="white"> — {currentProfile.displayName}</Text>
         </Box>
 
-        <Box flexDirection="column">
-          <Text color="gray">Profile ID:           <Text color="white">{currentProfile.id}</Text></Text>
-          <Text color="gray">Display Name:         <Text color="white">{currentProfile.displayName}</Text></Text>
-          <Text color="gray">Provider:             <Text color="white">{currentProfile.providerId}</Text></Text>
-          <Text color="gray">Model:                <Text color="white">{currentProfile.model}</Text></Text>
-          {currentProfile.baseUrl && (
-            <Text color="gray">Base URL:             <Text color="white">{currentProfile.baseUrl}</Text></Text>
-          )}
-          <Text color="gray">Credential Reference: <Text color="white">{currentProfile.credentialReference || "[None required]"}</Text></Text>
-          <Text color="gray">Credential Storage:   <Text color="white">OS Credential Manager (Encrypted)</Text></Text>
-          <Text color="gray">Active Profile:       <Text color={currentProfile.id === activeProfileId ? "green" : "gray"}>{currentProfile.id === activeProfileId ? "Yes" : "No"}</Text></Text>
-          <Text color="gray">Created At:           <Text color="white">{currentProfile.createdAt}</Text></Text>
-          <Text color="gray">Updated At:           <Text color="white">{currentProfile.updatedAt}</Text></Text>
-        </Box>
+        {(() => {
+          const labelWidth = Math.min(
+            22,
+            Math.max(12, Math.floor((effectiveTerminalColumns - 8) * 0.4))
+          );
+          const rows: Array<{ label: string; value: string; color?: string }> = [
+            {
+              label: "Active Profile",
+              value: currentProfile.id === activeProfileId ? "Yes" : "No",
+              color: currentProfile.id === activeProfileId ? "green" : "gray"
+            },
+            { label: "Provider", value: currentProfile.providerId },
+            { label: "Model", value: currentProfile.model },
+            { label: "Display Name", value: currentProfile.displayName },
+            ...(currentProfile.baseUrl
+              ? [{ label: "Base URL", value: currentProfile.baseUrl }]
+              : []),
+            {
+              label: "Credential Reference",
+              value: currentProfile.credentialReference || "[None required]"
+            },
+            { label: "Credential Storage", value: "OS Credential Manager (Encrypted)" },
+            { label: "Profile ID", value: currentProfile.id },
+            { label: "Created At", value: currentProfile.createdAt },
+            { label: "Updated At", value: currentProfile.updatedAt }
+          ];
+          return (
+            <Box flexDirection="column">
+              {rows.map((r) => (
+                <Box key={r.label} flexDirection="row">
+                  <Box width={labelWidth} flexShrink={0}>
+                    <Text color="gray">{r.label}:</Text>
+                  </Box>
+                  <Box flexGrow={1} flexShrink={1}>
+                    <Text color={r.color ?? "white"} wrap="wrap">
+                      {r.value}
+                    </Text>
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          );
+        })()}
 
-        <Box marginTop={0}>
+        <Box marginTop={1}>
           <Text color="gray">[Esc / Enter / q] Back to profile list</Text>
         </Box>
       </Box>
@@ -1127,53 +1149,92 @@ export const ProviderManagementView: React.FC<ProviderManagementViewProps> = ({
       </Box>
 
       {profiles.length === 0 ? (
-        <Box marginY={0}>
+        <Box marginY={1}>
           <Text color="gray">No saved provider profiles. Press [n] to add one.</Text>
         </Box>
-      ) : (
-        <Box flexDirection="column">
-          {profiles.map((p, idx) => {
-            const isSelected = idx === selectedListIndex;
-            const isActive = p.id === activeProfileId;
-            const innerWidth = Math.max(30, effectiveTerminalColumns - 6);
-            const nameColWidth = Math.min(20, Math.max(10, Math.floor((innerWidth - 14) * 0.4)));
-            const modelColWidth = Math.min(30, Math.max(12, innerWidth - 14 - nameColWidth));
-            return (
-              <Box key={p.id}>
-                <Box flexShrink={0}>
-                  <Text color={isSelected ? "cyan" : "gray"} bold={isSelected}>
-                    {isSelected ? "> " : "  "}
-                  </Text>
-                </Box>
-                <Box width={nameColWidth} flexShrink={0}>
-                  <Text color={isSelected ? "white" : "gray"} bold={isSelected}>
-                    {truncateText(p.displayName, nameColWidth - 1)}
-                  </Text>
-                </Box>
-                <Box width={modelColWidth} flexShrink={1}>
-                  <Text color="white">
-                    {truncateText(p.model, modelColWidth - 1)}
-                  </Text>
-                </Box>
-                {isActive && (
+      ) : (() => {
+        const maxVisible = Math.max(4, effectiveTerminalRows - 8);
+        const startIdx =
+          profiles.length > maxVisible
+            ? Math.max(
+                0,
+                Math.min(
+                  selectedListIndex - Math.floor(maxVisible / 2),
+                  profiles.length - maxVisible
+                )
+              )
+            : 0;
+        const visibleProfiles = profiles.slice(startIdx, startIdx + maxVisible);
+        const hiddenAbove = startIdx;
+        const hiddenBelow = Math.max(0, profiles.length - (startIdx + visibleProfiles.length));
+
+        return (
+          <Box flexDirection="column" marginTop={1}>
+            {hiddenAbove > 0 && (
+              <Text color="gray" dimColor>
+                ▲ {hiddenAbove} more above
+              </Text>
+            )}
+            {visibleProfiles.map((p, relIdx) => {
+              const idx = startIdx + relIdx;
+              const isSelected = idx === selectedListIndex;
+              const isActive = p.id === activeProfileId;
+              const innerWidth = Math.max(30, effectiveTerminalColumns - 6);
+              const nameColWidth = Math.min(20, Math.max(10, Math.floor((innerWidth - 14) * 0.4)));
+              const modelColWidth = Math.min(30, Math.max(12, innerWidth - 14 - nameColWidth));
+              return (
+                <Box key={p.id}>
                   <Box flexShrink={0}>
-                    <Text color="green" bold>
-                      * [ACTIVE]
+                    <Text color={isSelected ? "cyan" : "gray"} bold={isSelected}>
+                      {isSelected ? "> " : "  "}
                     </Text>
                   </Box>
-                )}
-              </Box>
-            );
-          })}
-        </Box>
-      )}
+                  <Box width={nameColWidth} flexShrink={0}>
+                    <Text color={isSelected ? "white" : "gray"} bold={isSelected}>
+                      {truncateText(p.displayName, nameColWidth - 1)}
+                    </Text>
+                  </Box>
+                  <Box width={modelColWidth} flexShrink={1}>
+                    <Text color="white">
+                      {truncateText(p.model, modelColWidth - 1)}
+                    </Text>
+                  </Box>
+                  {isActive && (
+                    <Box flexShrink={0}>
+                      <Text color="green" bold>
+                        * [ACTIVE]
+                      </Text>
+                    </Box>
+                  )}
+                </Box>
+              );
+            })}
+            {hiddenBelow > 0 && (
+              <Text color="gray" dimColor>
+                ▼ {hiddenBelow} more below
+              </Text>
+            )}
+          </Box>
+        );
+      })()}
 
-      <Box marginTop={0} flexDirection="column">
-        <Text color="gray">
-          {profiles.length === 0
-            ? "[n] Add   [Esc] Close"
-            : "[Enter/a] Activate   [t] Test   [n] Add   [e] Edit   [d] Delete   [s] Show   [Esc] Close"}
-        </Text>
+      <Box marginTop={1} flexDirection="row" flexWrap="wrap" columnGap={2}>
+        {profiles.length === 0 ? (
+          <>
+            <Box flexShrink={0}><Text color="cyan" bold>[n] Add</Text></Box>
+            <Box flexShrink={0}><Text color="gray">[Esc] Close</Text></Box>
+          </>
+        ) : (
+          <>
+            <Box flexShrink={0}><Text color="cyan" bold>[Enter/a] Activate</Text></Box>
+            <Box flexShrink={0}><Text color="gray">[n] Add</Text></Box>
+            <Box flexShrink={0}><Text color="gray">[s] Show</Text></Box>
+            <Box flexShrink={0}><Text color="gray">[e] Edit</Text></Box>
+            <Box flexShrink={0}><Text color="gray">[t] Test</Text></Box>
+            <Box flexShrink={0}><Text color="gray">[d] Delete</Text></Box>
+            <Box flexShrink={0}><Text color="gray">[Esc] Close</Text></Box>
+          </>
+        )}
       </Box>
     </Box>
   );

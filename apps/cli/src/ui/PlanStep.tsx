@@ -104,53 +104,68 @@ export const PlanStep: React.FC<PlanStepProps> = ({
     return <Text color={isCrit ? "red" : "yellow"}> [{riskLevel.toLowerCase()}]</Text>;
   };
 
+  const totalDigits = String(totalSteps).length;
+  const paddedIndex =
+    totalSteps >= 10
+      ? String(stepIndex).padStart(totalDigits)
+      : String(stepIndex);
+  const subIndent = paddedIndex.length + 1 + totalDigits + 5;
+
   return (
     <Box flexDirection="column" marginY={0}>
-      <Box>
-        <Text color="gray">
-          {stepIndex}/{totalSteps} {symbols.rule}{" "}
-        </Text>
-        {getStatusIcon()}
-        <Text> </Text>
-        <Text
-          bold={status === "in_progress" || status === "executing"}
-          dimColor={status === "completed" || status === "done" || status === "skipped"}
-          color={
-            status === "failed" || status === "blocked"
-              ? "red"
-              : "white"
-          }
-        >
-          {title}
-        </Text>
-        {getRiskBadge()}
-        <Text color="gray"> — </Text>
-        {getStatusLabel()}
-        {durationMs !== undefined && durationMs > 0 && (
+      <Box flexDirection="row">
+        <Box flexShrink={0}>
           <Text color="gray">
-            {" "}
-            (
-            {durationMs >= 1000
-              ? `${(durationMs / 1000).toFixed(1)}s`
-              : `${durationMs}ms`}
-            )
+            {paddedIndex}/{totalSteps} {symbols.rule}{" "}
           </Text>
-        )}
+        </Box>
+        <Box flexShrink={0}>{getStatusIcon()}</Box>
+        <Box flexShrink={0}><Text> </Text></Box>
+        <Box flexShrink={1}>
+          <Text wrap="wrap">
+            <Text
+              bold={status === "in_progress" || status === "executing"}
+              dimColor={status === "completed" || status === "done" || status === "skipped"}
+              color={
+                status === "failed" || status === "blocked"
+                  ? "red"
+                  : "white"
+              }
+            >
+              {title}
+            </Text>
+            {getRiskBadge()}
+            <Text color="gray"> — </Text>
+            {getStatusLabel()}
+            {durationMs !== undefined && durationMs > 0 && (
+              <Text color="gray">
+                {" "}
+                (
+                {durationMs >= 1000
+                  ? `${(durationMs / 1000).toFixed(1)}s`
+                  : `${durationMs}ms`}
+                )
+              </Text>
+            )}
+          </Text>
+        </Box>
       </Box>
 
       {/* Meta tags */}
-      <Box marginLeft={4}>
-        {checkpointRequired && (
-          <Text color="yellow">{symbols.bullet} checkpoint required </Text>
-        )}
-        {verificationRequired && (
-          <Text color="cyan">{symbols.bullet} verify required </Text>
-        )}
-      </Box>
+      {(checkpointRequired || verificationRequired) && (
+        <Box marginLeft={subIndent} flexDirection="row" flexWrap="wrap" columnGap={1}>
+          {checkpointRequired && (
+            <Text color="yellow">{symbols.bullet} checkpoint required</Text>
+          )}
+          {verificationRequired && (
+            <Text color="cyan">{symbols.bullet} verify required</Text>
+          )}
+        </Box>
+      )}
 
       {error && (
-        <Box marginLeft={4}>
-          <Text color="red">Error: {error}</Text>
+        <Box marginLeft={subIndent}>
+          <Text color="red" wrap="wrap">Error: {error}</Text>
         </Box>
       )}
     </Box>

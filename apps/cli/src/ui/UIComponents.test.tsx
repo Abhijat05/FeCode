@@ -1644,6 +1644,16 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
       expect(frame).toContain("(5/5 steps)");
       expect(frame).toContain("██████████");
     });
+
+    it("clamps oversized ProgressBar width cleanly inside narrow viewports", () => {
+      const { lastFrame } = render(
+        <Box width={44}>
+          <ProgressBar completed={3} total={6} width={24} />
+        </Box>
+      );
+      const frame = lastFrame() ?? "";
+      expect(frame).toContain("50% (3/6 steps)");
+    });
   });
 
   describe("CurrentStepView", () => {
@@ -1983,6 +1993,49 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
       const frame = lastFrame() ?? "";
       expect(frame).toContain("… and 6 more tools");
       expect(frame).toContain("+3 more");
+    });
+
+    it("expands truncated DiagnosticsView tools and files when pressing [x] and expands WorkspaceStatus files", async () => {
+      const { lastFrame, stdin, unmount } = render(
+        <DiagnosticsView
+          terminalRows={22}
+          summary={{
+            runId: "run-diag-expand",
+            startedAt: 10000,
+            completedAt: 15000,
+            finalStatus: "completed",
+            tools: Array.from({ length: 10 }, (_, i) => ({
+              toolName: `tool_${i + 1}`,
+              calls: i + 1
+            })),
+            files: {
+              modified: Array.from({ length: 6 }, (_, i) => `file-${i + 1}.ts`)
+            }
+          }}
+        />
+      );
+      await new Promise((r) => setTimeout(r, 50));
+      expect(lastFrame() ?? "").not.toContain("tool_10");
+      stdin.write("x");
+      await new Promise((r) => setTimeout(r, 50));
+      const diagExpanded = lastFrame() ?? "";
+      expect(diagExpanded).toContain("tool_10");
+      expect(diagExpanded).toContain("file-6.ts");
+      unmount();
+
+      const ws = render(
+        <WorkspaceStatus
+          cwd="/workspace/fecode"
+          branch="main"
+          modifiedFiles={Array.from({ length: 6 }, (_, i) => `mod-${i + 1}.ts`)}
+        />
+      );
+      await new Promise((r) => setTimeout(r, 50));
+      expect(ws.lastFrame() ?? "").toContain("[x: show all]");
+      ws.stdin.write("x");
+      await new Promise((r) => setTimeout(r, 50));
+      expect(ws.lastFrame() ?? "").toContain("mod-6.ts");
+      ws.unmount();
     });
   });
 

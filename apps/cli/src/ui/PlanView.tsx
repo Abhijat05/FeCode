@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { Box, Text, useInput } from "ink";
+import { Box, Text, useInput, useStdout } from "ink";
 import { symbols } from "./symbols.js";
 import { PlanStep } from "./PlanStep.js";
 import { ProgressBar } from "./ProgressBar.js";
 import { getRiskColor } from "./toolBadgingUtils.js";
+import { truncateText } from "./AppShell.js";
 
 export interface PlanStepItem {
   stepId: string;
@@ -43,11 +44,9 @@ export const PlanView: React.FC<PlanViewProps> = ({
   formattedOutput,
   terminalRows
 }) => {
-  const effectiveRows =
-    terminalRows ??
-    (typeof process !== "undefined" && process.stdout?.rows
-      ? process.stdout.rows
-      : 24);
+  const { stdout } = useStdout();
+  const effectiveRows = terminalRows ?? stdout?.rows ?? 24;
+  const cols = stdout?.columns ?? 80;
 
   const formattedLines = formattedOutput ? formattedOutput.split(/\r?\n/) : [];
   const maxFormattedLines = Math.max(5, effectiveRows - 10);
@@ -137,43 +136,56 @@ export const PlanView: React.FC<PlanViewProps> = ({
       borderStyle="round"
       borderColor="blue"
       paddingX={1}
-      marginY={1}
+      marginY={effectiveRows <= 24 ? 0 : 1}
     >
-      <Box justifyContent="space-between" marginBottom={0}>
-        <Box>
-          <Text bold color="blue">
-            Plan:{" "}
-          </Text>
-          <Text bold color="white">
-            {objective || summary || "Task Plan"}
-          </Text>
-
-        </Box>
-        <Box>
-          {riskLevel && (
-            <Text color={getRiskColor(riskLevel)}>
-              {riskLevel.toLowerCase()} {symbols.rule}{" "}
+      <Box
+        flexDirection="row"
+        flexWrap="wrap"
+        justifyContent="space-between"
+        columnGap={2}
+        marginBottom={0}
+      >
+        <Box flexShrink={1}>
+          <Text wrap="wrap">
+            <Text bold color="blue">
+              Plan:{" "}
             </Text>
-          )}
-          <Text color="gray">
-            {completed}/{total} {symbols.rule} Status:{" "}
+            <Text bold color="white">
+              {truncateText(objective || summary || "Task Plan", Math.max(20, cols - 34))}
+            </Text>
           </Text>
-          <Text bold color="cyan">
-            {status.toLowerCase()}
+        </Box>
+        <Box flexShrink={0}>
+          <Text>
+            {riskLevel && (
+              <Text color={getRiskColor(riskLevel)}>
+                {riskLevel.toLowerCase()} {symbols.rule}{" "}
+              </Text>
+            )}
+            <Text color="gray">
+              {completed}/{total} {symbols.rule} Status:{" "}
+            </Text>
+            <Text bold color="cyan">
+              {status.toLowerCase()}
+            </Text>
           </Text>
         </Box>
       </Box>
 
       {/* Deterministic Unicode Progress Bar */}
       <Box marginY={0}>
-        <ProgressBar completed={completed} total={total} width={24} />
+        <ProgressBar
+          completed={completed}
+          total={total}
+          width={Math.min(24, Math.max(8, cols - 28))}
+        />
       </Box>
 
       {steps.length > 0 ? (
         <Box flexDirection="column" marginTop={1}>
           {hasStepsOverflow && safeOffset > 0 && (
             <Text color="gray" dimColor>
-              ▲ {safeOffset} earlier step{safeOffset === 1 ? "" : "s"}
+              ▲ {safeOffset} earlier step{safeOffset === 1 ? "" : "s"} [↑/↓ or PgUp/PgDn to scroll]
             </Text>
           )}
           {(hasStepsOverflow
