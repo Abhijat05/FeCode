@@ -1,7 +1,8 @@
 import React from "react";
 import { Box, Text, useStdout } from "ink";
 import { formatCwd } from "./pathUtils.js";
-import { CLI_VERSION_DISPLAY } from "../version.js";
+import { CLI_VERSION_DISPLAY, getPrereleaseNotice, isPrereleaseVersion } from "../version.js";
+import { symbols } from "./symbols.js";
 
 export interface WelcomeViewProps {
   version?: string;
@@ -30,6 +31,9 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
   const cols = explicitColumns ?? stdout?.columns ?? 80;
   const rows = explicitRows ?? stdout?.rows ?? 24;
 
+  const isPrerelease = isPrereleaseVersion(version);
+  const prereleaseNotice = getPrereleaseNotice(version);
+
   const displayModel =
     providerName && modelName
       ? `${providerName}:${modelName}`
@@ -47,8 +51,16 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
             {" "}
             FeCode Agent {version}
           </Text>
+          {isPrerelease && (
+            <Text bold color="yellow"> [prerelease]</Text>
+          )}
           <Text color="gray"> ({displayModel})</Text>
         </Box>
+        {isPrerelease && !compact && rows >= 20 && (
+          <Box marginTop={0}>
+            <Text color="yellow">{symbols.warning} Prerelease — not stable (fecode-cli@latest)</Text>
+          </Box>
+        )}
         <Box marginTop={0}>
           <Text color="gray">{formatCwd(cwd)}</Text>
           {gitBranch && (
@@ -74,7 +86,10 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
   const infoLines = [
     <Text key="info-0">
       <Text bold color="white">FeCode Agent </Text>
-      <Text color="cyan">{version}</Text>
+      <Text color={isPrerelease ? "yellow" : "cyan"}>{version}</Text>
+      {isPrerelease && (
+        <Text bold color="yellow"> [prerelease]</Text>
+      )}
     </Text>,
     <Text key="info-1" color="gray">
       Autonomous Pair Programmer
@@ -99,7 +114,15 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
       <Text key="info-4" color="gray" dimColor>
         Ready for tasks
       </Text>
-    )
+    ),
+    ...(prereleaseNotice && !compact
+      ? [
+          <Text key="info-5" color="yellow">
+            {symbols.warning}{" "}
+            {cols >= 78 ? prereleaseNotice : "Prerelease — not a stable release"}
+          </Text>
+        ]
+      : [])
   ];
 
   return (

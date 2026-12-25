@@ -30,7 +30,7 @@ import {
 import type { ProjectContext } from "@fecode/agent";
 import { App } from "./App.js";
 import { ThinkingIndicator } from "./ui/index.js";
-import { CLI_VERSION } from "./version.js";
+import { CLI_VERSION, getPrereleaseNotice } from "./version.js";
 import { InteractiveApprovalResolver } from "./approvalResolver.js";
 
 function sanitizeTerminalPreview(value: string): string {
@@ -128,8 +128,10 @@ async function main(): Promise<void> {
 
   // Check --help / -h
   if (args.includes("--help") || args.includes("-h")) {
+    const prereleaseNotice = getPrereleaseNotice(CLI_VERSION);
+    const prereleaseBanner = prereleaseNotice ? `\nNotice: ${prereleaseNotice}\n` : "";
     console.log(`FeCode - Interactive Terminal Coding Assistant (v${CLI_VERSION})
-
+${prereleaseBanner}
 Usage:
   fe [options]
   fecode [options]

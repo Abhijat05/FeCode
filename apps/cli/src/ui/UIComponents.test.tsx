@@ -1813,6 +1813,33 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
       const frame = lastFrame() ?? "";
       expect(frame).toContain(CLI_VERSION_DISPLAY);
     });
+
+    it("shows a prerelease notice on prerelease versions and omits it on stable releases", () => {
+      const preFrame = render(
+        <WelcomeView
+          version="v1.2.3-rc.1"
+          modelName="gemini-2.5-flash"
+          providerName="gemini"
+          cwd="/test/dir"
+          columns={100}
+        />
+      ).lastFrame() ?? "";
+      expect(preFrame).toContain("[prerelease]");
+      expect(preFrame).toContain("not a stable release");
+      expect(preFrame).toContain("fecode-cli@latest");
+
+      const stableFrame = render(
+        <WelcomeView
+          version="v1.2.2"
+          modelName="gemini-2.5-flash"
+          providerName="gemini"
+          cwd="/test/dir"
+          columns={100}
+        />
+      ).lastFrame() ?? "";
+      expect(stableFrame).not.toContain("[prerelease]");
+      expect(stableFrame).not.toContain("not a stable release");
+    });
   });
 });
 
