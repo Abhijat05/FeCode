@@ -1,5 +1,5 @@
-import React from "react";
-import { Box, Text } from "ink";
+import React, { useState } from "react";
+import { Box, Text, useInput, useStdout } from "ink";
 import { symbols } from "./symbols.js";
 import { PlanView, type PlanStepItem } from "./PlanView.js";
 import { getToolBadgeInfo } from "./toolBadgingUtils.js";
@@ -55,38 +55,85 @@ export const ExecutionView: React.FC<ExecutionViewProps> = ({
   completionSummary,
   error
 }) => {
+  const { stdout } = useStdout();
+  const rows = stdout?.rows ?? 24;
+  const [outputExpanded, setOutputExpanded] = useState(false);
+  const [outputScrollOffset, setOutputScrollOffset] = useState<number | null>(null);
+
+  const outputLines = React.useMemo(
+    () => (streamedOutput ? streamedOutput.split(/\r?\n/) : []),
+    [streamedOutput]
+  );
+  const collapsedCap = 15;
+  const maxVisibleWindow = outputExpanded
+    ? Math.max(collapsedCap, rows - 6)
+    : collapsedCap;
+  const maxScrollOffset = Math.max(0, outputLines.length - maxVisibleWindow);
+
+  useInput((input, key) => {
+    if (!streamedOutput || outputLines.length <= collapsedCap) return;
+    if (input === "o" || input === "O") {
+      setOutputExpanded((prev) => !prev);
+      setOutputScrollOffset(null);
+      return;
+    }
+    if (key.upArrow || key.pageUp) {
+      const step = key.pageUp ? Math.max(1, maxVisibleWindow - 2) : 1;
+      setOutputScrollOffset((prev) => {
+        const base = prev === null ? maxScrollOffset : prev;
+        return Math.max(0, base - step);
+      });
+    } else if (key.downArrow || key.pageDown) {
+      const step = key.pageDown ? Math.max(1, maxVisibleWindow - 2) : 1;
+      setOutputScrollOffset((prev) => {
+        const base = prev === null ? maxScrollOffset : prev;
+        return Math.min(maxScrollOffset, base + step);
+      });
+    }
+  });
+
   return (
     <Box flexDirection="column" marginY={0}>
       {/* Active Run Header */}
       {runId && (
-        <Box marginBottom={0}>
-          <Text color="gray">Run: </Text>
-          <Text color="white" bold>{runId.slice(0, 16)}</Text>
-          <Text color="gray"> {symbols.rule} Status: </Text>
-          <Text
-            bold
-            color={
-              status === "executing"
-                ? "green"
-                : status === "completed"
-                  ? "green"
-                  : status === "failed"
-                    ? "red"
-                    : status === "blocked"
-                      ? "red"
-                      : "cyan"
-            }
-          >
-            {status.toLowerCase()}
-          </Text>
+        <Box marginBottom={0} flexDirection="row" flexWrap="wrap" columnGap={1}>
+          <Box flexShrink={0}>
+            <Text>
+              <Text color="gray">Run: </Text>
+              <Text color="white" bold>{runId.slice(0, 16)}</Text>
+            </Text>
+          </Box>
+          <Box flexShrink={0}>
+            <Text>
+              <Text color="gray">{symbols.rule} Status: </Text>
+              <Text
+                bold
+                color={
+                  status === "executing"
+                    ? "green"
+                    : status === "completed"
+                      ? "green"
+                      : status === "failed"
+                        ? "red"
+                        : status === "blocked"
+                          ? "red"
+                          : "cyan"
+                }
+              >
+                {status.toLowerCase()}
+              </Text>
+            </Text>
+          </Box>
         </Box>
       )}
 
       {/* User Request */}
       {userRequest && (
         <Box marginBottom={1}>
-          <Text color="gray">Task: </Text>
-          <Text color="white">{userRequest}</Text>
+          <Text wrap="wrap">
+            <Text color="gray">Task: </Text>
+            <Text color="white">{userRequest}</Text>
+          </Text>
         </Box>
       )}
 
@@ -136,27 +183,44 @@ export const ExecutionView: React.FC<ExecutionViewProps> = ({
         </Box>
       )}
 
-      {/* Live Streamed Command / Process Output — borderless with left rail & collapsing */}
+      {/* Live Streamed Command / Process Output — borderless with per-line left rail & scroll/expand */}
       {streamedOutput && (() => {
-        const lines = streamedOutput.split(/\r?\n/);
-        const maxLines = 15;
-        const isCollapsed = lines.length > maxLines;
-        const visibleLines = isCollapsed ? lines.slice(-maxLines) : lines;
-        const hiddenCount = lines.length - maxLines;
+        const isOverflowing = outputLines.length > collapsedCap;
+        const effectiveOffset =
+          outputScrollOffset === null
+            ? maxScrollOffset
+            : Math.min(outputScrollOffset, maxScrollOffset);
+        const visibleLines = isOverflowing
+          ? outputLines.slice(effectiveOffset, effectiveOffset + maxVisibleWindow)
+          : outputLines;
+        const hiddenAbove = effectiveOffset;
+        const hiddenBelow = Math.max(0, outputLines.length - (effectiveOffset + visibleLines.length));
 
         return (
           <Box
             marginY={1}
             flexDirection="column"
           >
-            <Box marginBottom={0}>
+            <Box marginBottom={0} flexDirection="row" flexWrap="wrap" columnGap={1}>
               <Text color="gray" dimColor>
-                {symbols.rule} Command Output {isCollapsed ? `(${hiddenCount} earlier lines collapsed) ` : ""}{symbols.rule}
+                {symbols.rule} Command Output{" "}
+                {isOverflowing
+                  ? `(${hiddenAbove > 0 ? `${hiddenAbove} earlier` : ""}${hiddenAbove > 0 && hiddenBelow > 0 ? ", " : ""}${hiddenBelow > 0 ? `${hiddenBelow} below` : ""}${(hiddenAbove > 0 || hiddenBelow > 0) ? " · " : ""}[o] ${outputExpanded ? "collapse" : "expand"} · ↑/↓ scroll) `
+                  : ""}
+                {symbols.rule}
               </Text>
             </Box>
-            <Box flexDirection="row">
-              <Text color="gray" dimColor>{symbols.rail} </Text>
-              <Text color="white">{visibleLines.join("\n")}</Text>
+            <Box flexDirection="column">
+              {visibleLines.map((line, i) => (
+                <Box key={`out-line-${effectiveOffset + i}`} flexDirection="row">
+                  <Box flexShrink={0}>
+                    <Text color="gray" dimColor>{symbols.rail} </Text>
+                  </Box>
+                  <Box flexShrink={1}>
+                    <Text color="white" wrap="wrap">{line}</Text>
+                  </Box>
+                </Box>
+              ))}
             </Box>
           </Box>
         );
@@ -183,38 +247,41 @@ export const ExecutionView: React.FC<ExecutionViewProps> = ({
           </Box>
           {completionSummary.completedFiles &&
             completionSummary.completedFiles.length > 0 && (
-              <Box flexDirection="column" marginTop={0}>
+              <Box flexDirection="column" marginTop={1}>
                 {completionSummary.completedFiles.map((f, i) => (
-                  <Text key={`cf-${i}`} color="gray">
-                    {"  "}{symbols.bullet} <Text color="white">{f}</Text>
-                  </Text>
+                  <Box key={`cf-${i}`} marginLeft={2} flexDirection="row">
+                    <Box flexShrink={0}><Text color="gray">{symbols.bullet} </Text></Box>
+                    <Box flexShrink={1}><Text color="white" wrap="wrap">{f}</Text></Box>
+                  </Box>
                 ))}
               </Box>
             )}
           {completionSummary.verifiedCommands &&
             completionSummary.verifiedCommands.length > 0 && (
-              <Box flexDirection="column" marginTop={0}>
+              <Box flexDirection="column" marginTop={1}>
                 <Text color="gray">Verified:</Text>
                 {completionSummary.verifiedCommands.map((c, i) => (
-                  <Text key={`vc-${i}`} color="white">
-                    {"  "}{symbols.bullet} {c}
-                  </Text>
+                  <Box key={`vc-${i}`} marginLeft={2} flexDirection="row">
+                    <Box flexShrink={0}><Text color="gray">{symbols.bullet} </Text></Box>
+                    <Box flexShrink={1}><Text color="white" wrap="wrap">{c}</Text></Box>
+                  </Box>
                 ))}
               </Box>
             )}
           {completionSummary.blockedReason && (
-            <Box marginTop={0}>
-              <Text color="red">Reason: {completionSummary.blockedReason}</Text>
+            <Box marginTop={1}>
+              <Text color="red" wrap="wrap">Reason: {completionSummary.blockedReason}</Text>
             </Box>
           )}
           {completionSummary.remainingRequirements &&
             completionSummary.remainingRequirements.length > 0 && (
-              <Box flexDirection="column" marginTop={0}>
+              <Box flexDirection="column" marginTop={1}>
                 <Text color="yellow">Remaining:</Text>
                 {completionSummary.remainingRequirements.map((r, i) => (
-                  <Text key={`rr-${i}`} color="white">
-                    {"  "}{symbols.bullet} {r}
-                  </Text>
+                  <Box key={`rr-${i}`} marginLeft={2} flexDirection="row">
+                    <Box flexShrink={0}><Text color="yellow">{symbols.bullet} </Text></Box>
+                    <Box flexShrink={1}><Text color="white" wrap="wrap">{r}</Text></Box>
+                  </Box>
                 ))}
               </Box>
             )}

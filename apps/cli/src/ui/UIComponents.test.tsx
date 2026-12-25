@@ -87,6 +87,20 @@ describe("ThinkingBlock", () => {
     expect(frame).toContain("…");
     expect(frame).not.toContain("A".repeat(120));
   });
+
+  it("cues hidden extra lines on multi-line thinking summaries and reveals them when expanded", () => {
+    const multiSummary = "First line analysis\nSecond detail line\nThird detail line";
+    const collapsed = render(
+      <ThinkingBlock durationMs={1200} summary={multiSummary} columns={70} />
+    ).lastFrame() ?? "";
+    expect(collapsed).toContain("First line analysis (+2 lines)");
+
+    const expanded = render(
+      <ThinkingBlock durationMs={1200} summary={multiSummary} expanded={true} columns={70} />
+    ).lastFrame() ?? "";
+    expect(expanded).toContain("Second detail line");
+    expect(expanded).toContain("Third detail line");
+  });
 });
 
 
@@ -945,6 +959,31 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("read_file");
     expect(frame).toContain("(x3)");
     expect(frame).toContain("Lint check passed");
+  });
+
+  it("allows scrolling ExecutionTimeline to earlier events and expands ExecutionView output", async () => {
+    const items = Array.from({ length: 6 }, (_, i) => ({
+      id: `tl-${i + 1}`,
+      timestamp: Date.now() + i * 1000,
+      type: "run_event",
+      title: `Event ${i + 1}`
+    }));
+    const tl = render(<ExecutionTimeline items={items} maxItems={3} groupToolCalls={false} />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tl.lastFrame() ?? "").toContain("3 earlier");
+    expect(tl.lastFrame() ?? "").toContain("Event 6");
+    tl.stdin.write("\u001B[A");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tl.lastFrame() ?? "").toContain("Event 3");
+    tl.unmount();
+
+    const longOut = Array.from({ length: 20 }, (_, i) => `Out line ${i + 1}`).join("\n");
+    const ev = render(<ExecutionView status="executing" streamedOutput={longOut} />);
+    await new Promise((r) => setTimeout(r, 50));
+    const evCollapsed = ev.lastFrame() ?? "";
+    expect(evCollapsed).toContain("[o] expand");
+    expect(evCollapsed).toContain("│ Out line 20");
+    ev.unmount();
   });
 
   it("renders ApprovalPrompt distinguishing tool permission and structured change reviews", () => {

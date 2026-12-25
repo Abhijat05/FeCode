@@ -214,6 +214,7 @@ describe("ToolExecutionCard", () => {
       );
       const output = lastFrame() || "";
       expect(output).toContain("13 tool calls");
+      expect(output).toContain("Ctrl+O expand");
       expect(output).toContain("earlier file changes");
       expect(output).toContain("Exec");
       expect(output).toContain("└");

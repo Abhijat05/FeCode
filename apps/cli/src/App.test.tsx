@@ -4384,5 +4384,37 @@ describe("CLI App Component", () => {
       await delay(100);
       expect(recordedModes).toEqual(["plan"]);
     });
+
+    it("toggles collapsed tool details cleanly with Ctrl+O", async () => {
+      const mockAgent = new MockAgent();
+      mockAgent.runFn = async function* () {
+        yield { type: "tool_call", call: { id: "r1", name: "read_file", arguments: { path: "src/alpha.ts" } } };
+        yield { type: "tool_result", callId: "r1", result: { callId: "r1", success: true, output: "ok" } };
+        yield { type: "tool_call", call: { id: "r2", name: "read_file", arguments: { path: "src/beta.ts" } } };
+        yield { type: "tool_result", callId: "r2", result: { callId: "r2", success: true, output: "ok" } };
+        yield { type: "tool_call", call: { id: "r3", name: "read_file", arguments: { path: "src/gamma.ts" } } };
+        yield { type: "tool_result", callId: "r3", result: { callId: "r3", success: true, output: "ok" } };
+        yield { type: "tool_call", call: { id: "e1", name: "edit_file", arguments: { path: "src/delta.ts" } } };
+        yield { type: "tool_result", callId: "e1", result: { callId: "e1", success: true, output: "ok" } };
+        yield { type: "text", content: "All done." };
+        yield { type: "done" };
+      };
+
+      const { lastFrame, stdin } = render(<App agent={mockAgent} cwd="/test" />);
+      await delay(50);
+      await typeAndSubmit(stdin, "inspect and edit");
+      await delay(120);
+
+      const collapsed = lastFrame() ?? "";
+      expect(collapsed).toContain("Ctrl+O expand");
+      expect(collapsed).not.toContain("src/alpha.ts");
+
+      // Press Ctrl+O (\x0f)
+      stdin.write("\x0f");
+      await delay(80);
+      const expanded = lastFrame() ?? "";
+      expect(expanded).toContain("src/alpha.ts");
+      expect(expanded).toContain("Ctrl+O collapse");
+    });
   });
 });

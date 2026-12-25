@@ -442,6 +442,7 @@ export const App: React.FC<AppProps> = ({
   const exitTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastCtrlCTimeRef = useRef<number>(0);
   const [compactionNotice, setCompactionNotice] = useState<string | null>(null);
+  const [expandToolDetails, setExpandToolDetails] = useState(false);
   const [executionMode, setExecutionMode] = useState<ExecutionMode>(initialExecutionMode);
   const [showAutoModeNotice, setShowAutoModeNotice] = useState<boolean>(
     initialExecutionMode === "auto"
@@ -905,6 +906,12 @@ export const App: React.FC<AppProps> = ({
         setSelectedSuggestion((prev) =>
           prev <= 0 ? commandSuggestions.length - 1 : prev - 1
         );
+        return;
+      }
+
+      // Ctrl+O: toggle expanded tool & thinking details in conversation turns
+      if (key.ctrl && (input === "o" || input === "O") && activeView === "main" && !hasModal && turns.length > 0) {
+        setExpandToolDetails((prev) => !prev);
         return;
       }
 
@@ -4427,6 +4434,7 @@ export const App: React.FC<AppProps> = ({
                       thinkingTokens={targetTurn.thinkingTokens}
                       thinkingSummary={targetTurn.thinkingSummary}
                       toolCalls={targetTurn.toolCalls}
+                      expandedDetails={expandToolDetails}
                     />
                   );
                 })()}
@@ -4476,6 +4484,7 @@ export const App: React.FC<AppProps> = ({
                     thinkingTokens={turn.thinkingTokens}
                     thinkingSummary={turn.thinkingSummary}
                     toolCalls={turn.toolCalls}
+                    expandedDetails={expandToolDetails}
                     maxToolLines={
                       idx === visibleTurns.length - 1
                         ? activeTurnMaxToolLines

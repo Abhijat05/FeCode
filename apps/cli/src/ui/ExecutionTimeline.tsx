@@ -1,5 +1,5 @@
-import React from "react";
-import { Box, Text } from "ink";
+import React, { useState } from "react";
+import { Box, Text, useInput } from "ink";
 import { symbols } from "./symbols.js";
 
 export interface TimelineItemData {
@@ -49,13 +49,36 @@ export const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({
   maxItems = 8,
   groupToolCalls = true
 }) => {
+  const grouped = groupToolCalls ? groupConsecutiveTimelineItems(items) : items;
+  const maxOffset = Math.max(0, grouped.length - maxItems);
+  const [scrollOffset, setScrollOffset] = useState<number | null>(null);
+
+  useInput((_input, key) => {
+    if (maxOffset <= 0) return;
+    if (key.upArrow || key.pageUp) {
+      const step = key.pageUp ? Math.max(1, maxItems - 1) : 1;
+      setScrollOffset((prev) => {
+        const base = prev === null ? maxOffset : prev;
+        return Math.max(0, base - step);
+      });
+    } else if (key.downArrow || key.pageDown) {
+      const step = key.pageDown ? Math.max(1, maxItems - 1) : 1;
+      setScrollOffset((prev) => {
+        const base = prev === null ? maxOffset : prev;
+        return Math.min(maxOffset, base + step);
+      });
+    }
+  });
+
   if (items.length === 0) {
     return null;
   }
 
-  const grouped = groupToolCalls ? groupConsecutiveTimelineItems(items) : items;
-  // Keep history bounded to avoid terminal buffer overflow
-  const recentItems = grouped.slice(-maxItems);
+  const effectiveOffset =
+    scrollOffset === null ? maxOffset : Math.min(scrollOffset, maxOffset);
+  const recentItems = grouped.slice(effectiveOffset, effectiveOffset + maxItems);
+  const hiddenEarlier = effectiveOffset;
+  const hiddenLater = Math.max(0, grouped.length - (effectiveOffset + recentItems.length));
 
   const formatTimestamp = (ts: number) => {
     const d = new Date(ts);
@@ -108,23 +131,38 @@ export const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({
       paddingX={1}
       marginY={1}
     >
-      <Box marginBottom={0}>
+      <Box marginBottom={0} flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={2}>
         <Text bold color="gray">
-          Timeline (last {recentItems.length} events)
+          Timeline ({recentItems.length} of {grouped.length} events)
         </Text>
+        {maxOffset > 0 && (
+          <Text color="yellow" dimColor>
+            {hiddenEarlier > 0 ? `▲ ${hiddenEarlier} earlier ` : ""}
+            {hiddenLater > 0 ? `▼ ${hiddenLater} newer ` : ""}
+            [↑/↓]
+          </Text>
+        )}
       </Box>
       {recentItems.map((item) => (
-        <Box key={item.id || `tl-${item.timestamp}`}>
-          <Text color="gray">{formatTimestamp(item.timestamp)} </Text>
-          {getStatusIcon(item.type, item.status)}
-          <Text color="gray"> </Text>
-          <Text color="white">{item.title}</Text>
-          {"count" in item && (item as GroupedTimelineItem).count && (item as GroupedTimelineItem).count! > 1 ? (
-            <Text color="cyan" bold> (x{(item as GroupedTimelineItem).count})</Text>
-          ) : null}
-          {item.description && (
-            <Text color="gray"> — {item.description}</Text>
-          )}
+        <Box key={item.id || `tl-${item.timestamp}`} flexDirection="row" justifyContent="space-between" columnGap={1}>
+          <Box flexDirection="row" flexShrink={1}>
+            <Box flexShrink={0}>{getStatusIcon(item.type, item.status)}</Box>
+            <Box flexShrink={0}><Text color="gray"> </Text></Box>
+            <Box flexShrink={1}>
+              <Text wrap="wrap">
+                <Text color="white">{item.title}</Text>
+                {"count" in item && (item as GroupedTimelineItem).count && (item as GroupedTimelineItem).count! > 1 ? (
+                  <Text color="cyan" bold> (x{(item as GroupedTimelineItem).count})</Text>
+                ) : null}
+                {item.description && (
+                  <Text color="gray"> — {item.description}</Text>
+                )}
+              </Text>
+            </Box>
+          </Box>
+          <Box flexShrink={0}>
+            <Text color="gray" dimColor>{formatTimestamp(item.timestamp)}</Text>
+          </Box>
         </Box>
       ))}
     </Box>

@@ -106,7 +106,10 @@ export const ToolExecutionCard: React.FC<ToolExecutionCardProps> = ({ toolCall }
       )
     : undefined;
   const displaySummary = summary
-    ? sanitizeUiText(summary, { singleLine: true }).replace(/\s+/g, " ").trim()
+    ? truncateText(
+        sanitizeUiText(summary, { singleLine: true }).replace(/\s+/g, " ").trim(),
+        Math.max(16, Math.min(36, maxDetailLen - 12))
+      )
     : undefined;
   const displayError = normalizedError
     ? truncateText(normalizedError, Math.max(18, Math.min(36, maxDetailLen - 16)))
@@ -185,18 +188,21 @@ export const ToolExecutionGroup: React.FC<ToolExecutionGroupProps> = ({
   if (expanded || toolCalls.length <= 3) {
     return (
       <Box flexDirection="column" marginY={0}>
-        <Box>
-          <Text color="gray">┌ </Text>
-          <Text color="cyan" bold>{toolCalls.length} tool calls</Text>
-          {totalDurationStr ? <Text color="gray"> · {totalDurationStr}</Text> : null}
-          <Text color="gray">
-            {" "}({successCount} succeeded{errorCount > 0 ? `, ${errorCount} failed` : ""})
-          </Text>
+        <Box flexDirection="row" flexWrap="wrap">
+          <Box flexShrink={0}><Text color="gray">┌ </Text></Box>
+          <Box flexShrink={0}><Text color="cyan" bold>{toolCalls.length} tool calls</Text></Box>
+          {totalDurationStr ? <Box flexShrink={0}><Text color="gray"> · {totalDurationStr}</Text></Box> : null}
+          <Box flexShrink={0}>
+            <Text color="gray">
+              {" "}({successCount} succeeded{errorCount > 0 ? `, ${errorCount} failed` : ""})
+              {expanded && toolCalls.length > 3 ? " · Ctrl+O collapse" : ""}
+            </Text>
+          </Box>
         </Box>
         <Box flexDirection="column" marginLeft={1}>
           {toolCalls.map((tc) => (
             <Box key={tc.id} flexDirection="row">
-              <Text color="gray">│ </Text>
+              <Box flexShrink={0}><Text color="gray">│ </Text></Box>
               <ToolExecutionCard toolCall={tc} />
             </Box>
           ))}
@@ -262,27 +268,37 @@ export const ToolExecutionGroup: React.FC<ToolExecutionGroupProps> = ({
   const visibleFailures = failures.slice(-maxVisibleFailures);
   const hiddenFailuresCount = Math.max(0, failures.length - visibleFailures.length);
 
+  const hasHiddenDetails = Boolean(
+    explorationSummary ||
+      hiddenMutationsCount > 0 ||
+      hiddenCommandsCount > 0 ||
+      hiddenFailuresCount > 0
+  );
+
   return (
     <Box flexDirection="column" marginY={0}>
-      <Box>
-        <Text color="gray">┌ </Text>
-        <Text color="cyan" bold>{toolCalls.length} tool calls</Text>
-        {totalDurationStr ? <Text color="gray"> · {totalDurationStr}</Text> : null}
-        <Text color="gray">
-          {" "}({successCount} succeeded{errorCount > 0 ? `, ${errorCount} failed` : ""})
-        </Text>
+      <Box flexDirection="row" flexWrap="wrap">
+        <Box flexShrink={0}><Text color="gray">┌ </Text></Box>
+        <Box flexShrink={0}><Text color="cyan" bold>{toolCalls.length} tool calls</Text></Box>
+        {totalDurationStr ? <Box flexShrink={0}><Text color="gray"> · {totalDurationStr}</Text></Box> : null}
+        <Box flexShrink={1}>
+          <Text color="gray">
+            {" "}({successCount} succeeded{errorCount > 0 ? `, ${errorCount} failed` : ""})
+            {hasHiddenDetails ? " · Ctrl+O expand" : ""}
+          </Text>
+        </Box>
       </Box>
 
       <Box flexDirection="column" marginLeft={1}>
         {/* Summarized routine exploration if 2+ read tools */}
         {explorationSummary && (
           <Box flexDirection="row">
-            <Text color="gray">│ </Text>
-            <Box marginRight={1}><Text color="green">{symbols.check}</Text></Box>
-            <Box marginRight={1}><Text color="cyan" bold>Explored</Text></Box>
-            <Box marginRight={1}><Text color="white">{explorationSummary.description}</Text></Box>
+            <Box flexShrink={0}><Text color="gray">│ </Text></Box>
+            <Box marginRight={1} flexShrink={0}><Text color="green">{symbols.check}</Text></Box>
+            <Box marginRight={1} flexShrink={0}><Text color="cyan" bold>Explored</Text></Box>
+            <Box marginRight={1} flexShrink={1}><Text color="white" wrap="wrap">{explorationSummary.description}</Text></Box>
             {explorationSummary.totalDurationMs > 0 && (
-              <Box><Text color="gray">· {formatToolDuration(explorationSummary.totalDurationMs)}</Text></Box>
+              <Box flexShrink={0}><Text color="gray">· {formatToolDuration(explorationSummary.totalDurationMs)}</Text></Box>
             )}
           </Box>
         )}
@@ -290,7 +306,7 @@ export const ToolExecutionGroup: React.FC<ToolExecutionGroupProps> = ({
         {/* Any single read tool that wasn't summarized */}
         {readsToRender.map((tc) => (
           <Box key={tc.id} flexDirection="row">
-            <Text color="gray">│ </Text>
+            <Box flexShrink={0}><Text color="gray">│ </Text></Box>
             <ToolExecutionCard toolCall={tc} />
           </Box>
         ))}
@@ -298,12 +314,13 @@ export const ToolExecutionGroup: React.FC<ToolExecutionGroupProps> = ({
         {/* File mutations (bounded to recent items so Ink viewport never overflows) */}
         {hiddenMutationsCount > 0 && (
           <Box flexDirection="row">
-            <Text color="gray">│ … and {hiddenMutationsCount} earlier file change{hiddenMutationsCount === 1 ? "" : "s"}</Text>
+            <Box flexShrink={0}><Text color="gray">│ </Text></Box>
+            <Text color="gray">… and {hiddenMutationsCount} earlier file change{hiddenMutationsCount === 1 ? "" : "s"}</Text>
           </Box>
         )}
         {visibleMutations.map((tc) => (
           <Box key={tc.id} flexDirection="row">
-            <Text color="gray">│ </Text>
+            <Box flexShrink={0}><Text color="gray">│ </Text></Box>
             <ToolExecutionCard toolCall={tc} />
           </Box>
         ))}
@@ -311,12 +328,13 @@ export const ToolExecutionGroup: React.FC<ToolExecutionGroupProps> = ({
         {/* Other command executions (capped to recent if many) */}
         {hiddenCommandsCount > 0 && (
           <Box flexDirection="row">
-            <Text color="gray">│ … and {hiddenCommandsCount} earlier command{hiddenCommandsCount === 1 ? "" : "s"}</Text>
+            <Box flexShrink={0}><Text color="gray">│ </Text></Box>
+            <Text color="gray">… and {hiddenCommandsCount} earlier command{hiddenCommandsCount === 1 ? "" : "s"}</Text>
           </Box>
         )}
         {visibleCommands.map((tc) => (
           <Box key={tc.id} flexDirection="row">
-            <Text color="gray">│ </Text>
+            <Box flexShrink={0}><Text color="gray">│ </Text></Box>
             <ToolExecutionCard toolCall={tc} />
           </Box>
         ))}
@@ -324,12 +342,13 @@ export const ToolExecutionGroup: React.FC<ToolExecutionGroupProps> = ({
         {/* Failures (spotlighted, capped on massive failure runs) */}
         {hiddenFailuresCount > 0 && (
           <Box flexDirection="row">
-            <Text color="gray">│ … and {hiddenFailuresCount} earlier failure{hiddenFailuresCount === 1 ? "" : "s"}</Text>
+            <Box flexShrink={0}><Text color="gray">│ </Text></Box>
+            <Text color="gray">… and {hiddenFailuresCount} earlier failure{hiddenFailuresCount === 1 ? "" : "s"}</Text>
           </Box>
         )}
         {visibleFailures.map((tc) => (
           <Box key={tc.id} flexDirection="row">
-            <Text color="gray">│ </Text>
+            <Box flexShrink={0}><Text color="gray">│ </Text></Box>
             <ToolExecutionCard toolCall={tc} />
           </Box>
         ))}
