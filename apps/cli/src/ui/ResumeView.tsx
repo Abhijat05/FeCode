@@ -1,7 +1,8 @@
 import React from "react";
-import { Box, Text } from "ink";
+import { Box, Text, useStdout } from "ink";
 import { ModalChoicePrompt } from "./ModalChoicePrompt.js";
 import { getRiskColor } from "./toolBadgingUtils.js";
+import { symbols } from "./symbols.js";
 
 export interface ResumeViewProps {
   runId: string;
@@ -28,13 +29,19 @@ export const ResumeView: React.FC<ResumeViewProps> = ({
   onChange,
   onSubmit
 }) => {
+  const { stdout } = useStdout();
+  const rows = stdout?.rows ?? 24;
+  const maxVisibleDrift = Math.max(2, Math.min(5, rows - 16));
+  const visibleDrift = workspaceDrift.slice(0, maxVisibleDrift);
+  const hiddenDrift = Math.max(0, workspaceDrift.length - visibleDrift.length);
+
   return (
     <Box
       flexDirection="column"
       borderStyle="round"
       borderColor="yellow"
       paddingX={1}
-      marginY={1}
+      marginY={rows <= 24 ? 0 : 1}
     >
       <Box marginBottom={0}>
         <Text bold color="yellow">
@@ -42,62 +49,97 @@ export const ResumeView: React.FC<ResumeViewProps> = ({
         </Text>
       </Box>
 
-      <Box marginTop={0} justifyContent="space-between">
-        <Box>
-          <Text color="gray">ID: </Text>
-          <Text color="white" bold>
-            {runId}
+      <Box
+        marginTop={0}
+        flexDirection="row"
+        flexWrap="wrap"
+        justifyContent="space-between"
+        columnGap={2}
+      >
+        <Box flexShrink={1}>
+          <Text wrap="wrap">
+            <Text color="gray">ID: </Text>
+            <Text color="white" bold>
+              {runId}
+            </Text>
           </Text>
         </Box>
-        <Box>
-          <Text color="gray">Status: </Text>
-          <Text
-            bold
-            color={
-              status.toLowerCase() === "completed"
-                ? "green"
-                : status.toLowerCase() === "failed"
-                  ? "red"
-                  : "yellow"
-            }
-          >
-            {status.toUpperCase()}
+        <Box flexShrink={0}>
+          <Text>
+            <Text color="gray">Status: </Text>
+            <Text
+              bold
+              color={
+                status.toLowerCase() === "completed"
+                  ? "green"
+                  : status.toLowerCase() === "failed"
+                    ? "red"
+                    : "yellow"
+              }
+            >
+              {status.toUpperCase()}
+            </Text>
+            {duration && (
+              <Text color="gray">
+                {" "}
+                {symbols.rail} Duration: {duration}
+              </Text>
+            )}
           </Text>
-          {duration && <Text color="gray"> | Duration: {duration}</Text>}
         </Box>
       </Box>
 
+      {riskLevel && (
+        <Box marginTop={0}>
+          <Text>
+            <Text color="gray">Risk reassessment: </Text>
+            <Text bold color={getRiskColor(riskLevel)}>
+              {riskLevel.toUpperCase()}
+            </Text>
+          </Text>
+        </Box>
+      )}
+
       {originalRequest && (
-        <Box marginTop={0} flexDirection="column">
+        <Box marginTop={1} flexDirection="column">
           <Text color="gray">Original request:</Text>
-          <Text color="white" wrap="wrap">{originalRequest}</Text>
+          <Text color="white" wrap="wrap">
+            {originalRequest}
+          </Text>
         </Box>
       )}
 
       {failureReason && (
-        <Box marginTop={0} flexDirection="column">
+        <Box marginTop={1} flexDirection="column">
           <Text color="gray">Failure reason:</Text>
-          <Text color="red" wrap="wrap">{failureReason}</Text>
+          <Text color="red" wrap="wrap">
+            {failureReason}
+          </Text>
         </Box>
       )}
 
       {workspaceDrift.length > 0 && (
-        <Box flexDirection="column" marginTop={0}>
+        <Box flexDirection="column" marginTop={1}>
           <Text color="gray">Workspace drift:</Text>
-          {workspaceDrift.map((d, i) => (
-            <Text key={`drift-${i}`} color="yellow" wrap="wrap">
-              {"  "}⚠ {d}
-            </Text>
+          {visibleDrift.map((d, i) => (
+            <Box key={`drift-${i}`} marginLeft={2} flexDirection="row">
+              <Box flexShrink={0}>
+                <Text color="yellow">{symbols.warning} </Text>
+              </Box>
+              <Box flexShrink={1}>
+                <Text color="yellow" wrap="wrap">
+                  {d}
+                </Text>
+              </Box>
+            </Box>
           ))}
-        </Box>
-      )}
-
-      {riskLevel && (
-        <Box marginTop={0}>
-          <Text color="gray">Risk reassessment: </Text>
-          <Text bold color={getRiskColor(riskLevel)}>
-            {riskLevel.toUpperCase()}
-          </Text>
+          {hiddenDrift > 0 && (
+            <Box marginLeft={2}>
+              <Text color="gray" dimColor>
+                {symbols.ellipsis} and {hiddenDrift} more drift item{hiddenDrift === 1 ? "" : "s"}
+              </Text>
+            </Box>
+          )}
         </Box>
       )}
 

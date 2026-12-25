@@ -1219,6 +1219,27 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("Resume this task as a new run? [y/N]");
   });
 
+  it("wraps ResumeView ID and Status cleanly on narrow 46-column viewports", () => {
+    const { lastFrame } = render(
+      <Box width={46}>
+        <ResumeView
+          runId="run-long-identifier-987654321"
+          status="interrupted"
+          duration="42s"
+          originalRequest="Fix session checkpoint cleanup"
+          workspaceDrift={["packages/agent/src/session/sessionStore.ts was modified externally"]}
+          value=""
+          onChange={() => {}}
+          onSubmit={() => {}}
+        />
+      </Box>
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("ID: run-long-identifier-987654321");
+    expect(frame).toContain("Status: INTERRUPTED │ Duration: 42s");
+    expect(frame).not.toContain("Status:\nINTERRUPTED");
+  });
+
   it("renders DiagnosticsView with telemetry while stripping sensitive tokens", () => {
     const { lastFrame } = render(
       <DiagnosticsView
