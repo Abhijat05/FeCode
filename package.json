@@ -1,7 +1,7 @@
 {
   "name": "fecode-monorepo",
   "private": true,
-  "version": "1.2.2",
+  "version": "1.2.3-rc.1",
   "type": "module",
   "workspaces": [
     "apps/*",
@@ -35,6 +35,6 @@
     }
   },
   "dependencies": {
-    "fecode-cli": "^1.2.2"
+    "fecode-cli": "^1.2.3-rc.1"
   }
 }

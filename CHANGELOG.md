@@ -4,6 +4,27 @@ All notable changes to FeCode are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.3-rc.1] - 2026-12-25
+
+### Performance & Agent Efficiency
+- **Stopping Conditions & Failure Recovery**:
+  - Isolated read-only Git inspection commands (`git log`, `git show`, `git diff`, `git status`, etc.) and pre-execution syntax/policy rejections from `verificationAttempts`, fixed daemon null-exit accounting, and prevented masked failure false positives on `git` stdout logs.
+  - Replaced post-failure `Request aborted` crashes and silent `maxTurns` loop exits with a deterministic tool-free final synthesis turn.
+- **Adaptive Task Classification & Prompt Consolidation**:
+  - Added dedicated `git_inspect` and read-only `code_inspect` strategy paths to prevent unnecessary codebase sweeps and test/build runs on Git and diagnostic queries.
+  - Consolidated and deduplicated `DEFAULT_SYSTEM_PROMPT` and tool-agnostic `DEFAULT_CODING_POLICY` rules, and added `AgentPolicy` activation/priority scoping.
+- **Tool Deduplication, Turn Budgets & Command Hardening**:
+  - Added cross-turn canonical argument deduplication, in-context read memoization, and adaptive turn budgets per task kind.
+  - Hardened `DefaultCommandPolicy` and `NodeCommandExecutor` (`GIT_PAGER=cat`, `GIT_TERMINAL_PROMPT=0`, selective `CI=true` on test runs, and blocking `git -c`, `--config-env`, `diff --no-index`, `--no-verify`, and `npx -c`).
+- **Prompt Caching, Retry & Reasoning Optimization**:
+  - Split static prompt prefixes from dynamic per-task context (with Anthropic `cache_control: ephemeral`), deterministically sorted tool schemas, eliminated nested fallback retry multiplication, failed fast on Gemini `429` quota errors, and scoped `low` reasoning hints to lightweight read-only tasks.
+
+### Security & Dependencies
+- Eliminated polynomial ReDoS patterns in `ignoreUtils.ts` and `editing/validator.ts`.
+- Updated package dependencies and lockfile metadata (`chalk`).
+
+---
+
 ## [1.2.2] - 2026-12-22
 
 ### Security & Hardening
