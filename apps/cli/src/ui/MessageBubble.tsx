@@ -340,7 +340,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     <Box flexDirection="column" marginY={0}>
       {/* Role label row */}
       <Box>
-        <Text color="cyan" bold>  ◆ fecode</Text>
+        <Text color="cyan" bold>◆ fecode</Text>
       </Box>
 
       {/* Body with left gutter │ */}
@@ -352,36 +352,47 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               const padWidth = Math.max(2, String(lines.length).length);
               return (
                 <Box key={`block-${i}`} flexDirection="column" marginY={0}>
-                  <Box>
-                    <Text color="cyan" dimColor>│ </Text>
+                  <Box flexDirection="row">
+                    <Box flexShrink={0}>
+                      <Text color="cyan" dimColor>│ </Text>
+                    </Box>
                     <Box
                       borderStyle="round"
                       borderColor="gray"
                       paddingX={1}
                       flexDirection="column"
+                      flexShrink={1}
                     >
                       {block.language || block.filename ? (
-                        <Box marginBottom={0}>
+                        <Box marginBottom={0} flexDirection="row" flexWrap="wrap">
                           {block.language ? (
-                            <Text color="cyan" dimColor bold>
-                              {symbols.rule} {block.language} {symbols.rule}
-                            </Text>
+                            <Box flexShrink={0}>
+                              <Text color="cyan" dimColor bold>
+                                {symbols.rule} {block.language} {symbols.rule}
+                              </Text>
+                            </Box>
                           ) : null}
                           {block.filename ? (
-                            <Text color="whiteBright" bold>
-                              {block.language ? " " : ""}{block.filename}
-                            </Text>
+                            <Box flexShrink={1}>
+                              <Text color="whiteBright" bold wrap="wrap">
+                                {block.language ? " " : ""}{block.filename}
+                              </Text>
+                            </Box>
                           ) : null}
                         </Box>
                       ) : null}
                       {lines.map((cLine, cIdx) => (
-                        <Box key={`c-${cIdx}`}>
-                          <Text color="gray" dimColor>
-                            {String(cIdx + 1).padStart(padWidth, "0")} │{" "}
-                          </Text>
-                          <Text color="whiteBright">
-                            {cLine || " "}
-                          </Text>
+                        <Box key={`c-${cIdx}`} flexDirection="row">
+                          <Box flexShrink={0}>
+                            <Text color="gray" dimColor>
+                              {String(cIdx + 1).padStart(padWidth, "0")} │{" "}
+                            </Text>
+                          </Box>
+                          <Box flexShrink={1}>
+                            <Text color="whiteBright" wrap="wrap">
+                              {cLine || " "}
+                            </Text>
+                          </Box>
                         </Box>
                       ))}
                     </Box>
@@ -404,23 +415,33 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 : errLine
             );
             return (
-              <Box key={`err-${errIdx}`}>
-                <Text color="cyan" dimColor>│ </Text>
+              <Box key={`err-${errIdx}`} flexDirection="row">
+                <Box flexShrink={0}>
+                  <Text color="cyan" dimColor>│ </Text>
+                </Box>
                 {errIdx === 0 ? (
-                  <Text>
-                    <Text bold color="red">{symbols.fail} Error: </Text>
-                    <Text color="red" wrap="wrap">{cleanLine}</Text>
-                  </Text>
+                  <>
+                    <Box flexShrink={0}>
+                      <Text bold color="red">{symbols.fail} Error: </Text>
+                    </Box>
+                    <Box flexShrink={1}>
+                      <Text color="red" wrap="wrap">{cleanLine}</Text>
+                    </Box>
+                  </>
                 ) : (
-                  <Text color="red" wrap="wrap">  {cleanLine}</Text>
+                  <Box marginLeft={2} flexShrink={1}>
+                    <Text color="red" wrap="wrap">{cleanLine}</Text>
+                  </Box>
                 )}
               </Box>
             );
           })}
         </Box>
       ) : !content && isStreaming ? (
-        <Box>
-          <Text color="cyan" dimColor>│ </Text>
+        <Box flexDirection="row">
+          <Box flexShrink={0}>
+            <Text color="cyan" dimColor>│ </Text>
+          </Box>
           <Text color="gray" dimColor>…</Text>
         </Box>
       ) : null}

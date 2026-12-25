@@ -414,6 +414,21 @@ describe("MessageBubble", () => {
     const frameWide = lastFrameWide() ?? "";
     expect(frameWide).toContain("─".repeat(76));
   });
+
+  it("preserves │ rail and line-number gutters on long code lines in narrow terminals", () => {
+    const longCode = [
+      "```typescript:packages/agent/src/very/long/nested/directory/component.ts",
+      "const veryLongVariableName = 'this is a sufficiently long line that would otherwise shrink the gutter rail';",
+      "```"
+    ].join("\n");
+    const { lastFrame } = render(
+      <MessageBubble role="agent" content={longCode} columns={50} />
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("│ ╭");
+    expect(frame).toContain("01 │ const veryLong");
+    expect(frame).not.toContain("│\n╭");
+  });
 });
 
 describe("spinnerUtils", () => {
