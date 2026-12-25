@@ -2040,6 +2040,21 @@ describe("getRiskColor & telemetry cues", () => {
     expect(frame).toContain("14.2k tokens");
     expect(frame).not.toContain("14200 tokens");
   });
+
+  it("preserves elapsed and token metrics on narrow 45-column viewports by trimming detail", () => {
+    const frame = render(
+      <ThinkingIndicator
+        isActive={true}
+        activity="running"
+        detail="very/long/nested/directory/command/target.ts"
+        elapsedMs={12000}
+        tokenCount={14200}
+        columns={45}
+      />
+    ).lastFrame() ?? "";
+    expect(frame).toContain("Running code…");
+    expect(frame).toContain("(12s · 14.2k tokens)");
+  });
 });
 
 describe("Activity Indicator Presets & Shimmer", () => {

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { Box, Text } from "ink";
+import { Box, Text, useStdout } from "ink";
 import {
   ACTIVITY_PRESETS,
   CLOCK_INTERVAL_MS,
@@ -64,6 +64,7 @@ export interface ThinkingIndicatorProps {
   tokenCount?: number;
   shimmer?: boolean;
   shimmerPhaseOffsetMs?: number;
+  columns?: number;
 }
 
 const SHIMMER_STATIC_MUTED = "#A1A1AA";
@@ -79,8 +80,11 @@ export const ThinkingIndicator: React.FC<ThinkingIndicatorProps> = ({
   elapsedMs,
   tokenCount,
   shimmer = true,
-  shimmerPhaseOffsetMs = 0
+  shimmerPhaseOffsetMs = 0,
+  columns: explicitColumns
 }) => {
+  const { stdout } = useStdout();
+  const cols = explicitColumns ?? stdout?.columns ?? 80;
   const isAnimating = isActive && !isScrolled;
   const reducedMotion = isReducedMotionPreferred();
   const colorDisabled = isColorDisabled();
@@ -119,7 +123,12 @@ export const ThinkingIndicator: React.FC<ThinkingIndicatorProps> = ({
       : "";
   const metrics = [elapsedPart, tokenPart].filter(Boolean).join(" · ");
   const metricsSuffix = metrics ? ` (${metrics})` : "";
-  const compactDetail = detail ? ` ${truncateText(detail, 28)}` : "";
+  const spriteWidth = 2;
+  const remainingForDetail = cols - spriteWidth - displayLabel.length - metricsSuffix.length - 1;
+  const detailBudget =
+    !detail || remainingForDetail < 8 ? 0 : Math.min(28, remainingForDetail);
+  const compactDetail =
+    detail && detailBudget > 0 ? ` ${truncateText(detail, detailBudget)}` : "";
 
   const renderShimmerLabel = () => {
     if (!shimmer || reducedMotion || colorDisabled) {
@@ -145,27 +154,36 @@ export const ThinkingIndicator: React.FC<ThinkingIndicatorProps> = ({
     });
   };
 
+  const showMetrics =
+    Boolean(metricsSuffix) && cols >= spriteWidth + displayLabel.length + metricsSuffix.length;
+
   return (
-    <Box height={1}>
-      <ActivitySprite
-        isActive={isAnimating}
-        activity={activity}
-        now={now}
-        trailingSpace={true}
-      />
-      <Text wrap="truncate-end">
-        {renderShimmerLabel()}
-        {compactDetail ? (
-          <Text color={colorDisabled ? undefined : DETAIL_MUTED}>
-            {compactDetail}
-          </Text>
-        ) : null}
-        {metricsSuffix ? (
+    <Box flexDirection="row">
+      <Box flexShrink={0}>
+        <ActivitySprite
+          isActive={isAnimating}
+          activity={activity}
+          now={now}
+          trailingSpace={true}
+        />
+      </Box>
+      <Box flexShrink={1}>
+        <Text wrap="truncate-end">
+          {renderShimmerLabel()}
+          {compactDetail ? (
+            <Text color={colorDisabled ? undefined : DETAIL_MUTED}>
+              {compactDetail}
+            </Text>
+          ) : null}
+        </Text>
+      </Box>
+      {showMetrics ? (
+        <Box flexShrink={0}>
           <Text color={colorDisabled ? undefined : METRICS_MUTED}>
             {metricsSuffix}
           </Text>
-        ) : null}
-      </Text>
+        </Box>
+      ) : null}
     </Box>
   );
 };
