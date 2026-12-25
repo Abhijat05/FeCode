@@ -1220,6 +1220,60 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("Create this replacement plan? [y/N]");
   });
 
+  it("renders a single exclusive ModalChoicePrompt in RecoveryView when STILL_BLOCKED even if isAwaitingContinuation is true", () => {
+    const { lastFrame } = render(
+      <RecoveryView
+        strategy="repair"
+        outcome="STILL_BLOCKED"
+        isAwaitingContinuation={true}
+        remainingStepsCount={2}
+        blockers={["Type check still failing"]}
+        value=""
+        onChange={() => {}}
+        onSubmit={() => {}}
+      />
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("[r] Replan");
+    expect(frame).not.toContain("Continue remaining 2 plan step(s)?");
+  });
+
+  it("keeps BlockedView and ReplanView readable without label collisions on narrow 46-column viewports", () => {
+    const blockedFrame = render(
+      <Box width={46}>
+        <BlockedView
+          planId="plan-very-long-identifier-123456"
+          stepInfo="2/5"
+          reason="Tests failed"
+          affectedSteps={["step-one-with-a-long-description-that-wraps"]}
+          value=""
+          onChange={() => {}}
+          onSubmit={() => {}}
+        />
+      </Box>
+    ).lastFrame() ?? "";
+    expect(blockedFrame).toContain("Reason:");
+    expect(blockedFrame).toContain("Plan: plan-very-long-identifier-123456");
+
+    const replanFrame = render(
+      <Box width={46}>
+        <ReplanView
+          originalPlanId="plan-orig-long-123456"
+          newPlanId="plan-new-long-7890"
+          replanDepth={2}
+          riskLevel="elevated"
+          workspaceChanges={["Modified packages/agent/src/runtime.ts externally"]}
+          value=""
+          onChange={() => {}}
+          onSubmit={() => {}}
+        />
+      </Box>
+    ).lastFrame() ?? "";
+    expect(replanFrame).toContain("Replan depth: 2");
+    expect(replanFrame).toContain("Risk: ELEVATED");
+    expect(replanFrame).not.toContain("Parent:");
+  });
+
   it("renders ResumeView with drift warning and non-reuse invariant reminder", () => {
     const { lastFrame } = render(
       <ResumeView

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Box, Text, useInput } from "ink";
+import { Box, Text, useInput, useStdout } from "ink";
 import { symbols } from "./symbols.js";
 
 export interface ModalChoiceOption {
@@ -142,19 +142,31 @@ export const ModalChoicePrompt: React.FC<ModalChoicePromptProps> = ({
     { isActive }
   );
 
+  const { stdout } = useStdout();
+  const cols = stdout?.columns ?? 80;
   const effectiveChoiceLabel = choiceLabel ?? `Choice [${defaultKey}]:`;
 
   return (
     <Box marginTop={1} flexDirection="column">
-      {note && <Text color="gray">{note}</Text>}
-      {prompt && <Text color="yellow">{prompt}</Text>}
+      {note && (
+        <Text color="gray" wrap="wrap">
+          {note}
+        </Text>
+      )}
+      {prompt && (
+        <Box marginTop={note ? 1 : 0}>
+          <Text color="yellow" wrap="wrap">
+            {prompt}
+          </Text>
+        </Box>
+      )}
 
-      <Box flexDirection="row" marginTop={0} flexWrap="wrap">
-        {options.map((option, idx) => {
-          const isSelected = idx === selectedIndex;
+      <Box flexDirection="row" marginTop={1} flexWrap="wrap">
+        {options.map((option) => {
+          const isSelected = options[selectedIndex]?.key === option.key;
           const activeColor = option.color ?? "cyan";
           return (
-            <Box key={option.key} marginRight={2}>
+            <Box key={option.key} marginRight={2} flexShrink={0}>
               <Text
                 color={isSelected ? activeColor : "gray"}
                 bold={isSelected}
@@ -167,33 +179,39 @@ export const ModalChoicePrompt: React.FC<ModalChoicePromptProps> = ({
         })}
       </Box>
 
-      <Box marginTop={0}>
-        <Text color="yellow" bold>
-          {effectiveChoiceLabel}{" "}
-        </Text>
-        {value ? (
-          <Text color="white">
-            {value}
-            {isActive ? <Text inverse> </Text> : null}
-          </Text>
-        ) : (
-          <Text color="gray" dimColor>
-            {isActive ? (
-              <>
-                <Text inverse>{defaultKey[0] ?? " "}</Text>
-                {defaultKey.slice(1)}
-              </>
+      <Box marginTop={1} flexDirection="column">
+        <Box marginTop={0}>
+          <Text>
+            <Text color="yellow" bold>
+              {effectiveChoiceLabel}{" "}
+            </Text>
+            {value ? (
+              <Text color="white">
+                {value}
+                {isActive ? <Text inverse> </Text> : null}
+              </Text>
             ) : (
-              defaultKey
+              <Text color="gray" dimColor>
+                {isActive ? (
+                  <>
+                    <Text inverse>{defaultKey[0] ?? " "}</Text>
+                    {defaultKey.slice(1)}
+                  </>
+                ) : (
+                  defaultKey
+                )}
+              </Text>
             )}
           </Text>
-        )}
-      </Box>
+        </Box>
 
-      <Box marginTop={0}>
-        <Text color="gray" dimColor>
-          ←/→ to select {symbols.bullet} type option key {symbols.bullet} Enter to confirm
-        </Text>
+        <Box marginTop={0}>
+          <Text color="gray" dimColor wrap="wrap">
+            {cols < 54
+              ? `←/→ select ${symbols.bullet} key ${symbols.bullet} Enter`
+              : `←/→ to select ${symbols.bullet} type option key ${symbols.bullet} Enter to confirm`}
+          </Text>
+        </Box>
       </Box>
     </Box>
   );

@@ -1,7 +1,8 @@
 import React from "react";
-import { Box, Text } from "ink";
+import { Box, Text, useStdout } from "ink";
 import { ModalChoicePrompt } from "./ModalChoicePrompt.js";
 import { getRiskColor } from "./toolBadgingUtils.js";
+import { symbols } from "./symbols.js";
 
 export interface ReplanViewProps {
   originalPlanId?: string;
@@ -30,13 +31,19 @@ export const ReplanView: React.FC<ReplanViewProps> = ({
   onChange,
   onSubmit
 }) => {
+  const { stdout } = useStdout();
+  const rows = stdout?.rows ?? 24;
+  const maxVisibleChanges = Math.max(2, Math.min(5, rows - 16));
+  const visibleChanges = workspaceChanges.slice(0, maxVisibleChanges);
+  const hiddenChanges = Math.max(0, workspaceChanges.length - visibleChanges.length);
+
   return (
     <Box
       flexDirection="column"
       borderStyle="round"
       borderColor="yellow"
       paddingX={1}
-      marginY={1}
+      marginY={rows <= 24 ? 0 : 1}
     >
       <Box marginBottom={0}>
         <Text bold color="yellow">
@@ -44,71 +51,100 @@ export const ReplanView: React.FC<ReplanViewProps> = ({
         </Text>
       </Box>
 
-      <Box marginTop={0} flexDirection="column">
+      <Box marginTop={1} flexDirection="column">
         <Text color="gray">Reason:</Text>
-        <Text color="white">{reason}</Text>
+        <Text color="white" wrap="wrap">
+          {reason}
+        </Text>
       </Box>
 
-      {originalPlanId && (
-        <Box marginTop={0}>
-          <Text color="gray">Original: </Text>
-          <Text color="white">{originalPlanId}</Text>
+      {newPlanSummary && (
+        <Box flexDirection="column" marginTop={1}>
+          <Text color="gray">Replacement plan preview:</Text>
+          <Text color="white" wrap="wrap">
+            {newPlanSummary}
+          </Text>
         </Box>
       )}
 
-      {newPlanId && (
-        <Box marginTop={0}>
-          <Text color="gray">New: </Text>
-          <Text color="cyan">{newPlanId}</Text>
+      {workspaceChanges.length > 0 && (
+        <Box flexDirection="column" marginTop={1}>
+          <Text color="gray">Workspace changes:</Text>
+          {visibleChanges.map((c, i) => (
+            <Box key={`replan-c-${i}`} marginLeft={2} flexDirection="row">
+              <Box flexShrink={0}>
+                <Text color="yellow">{symbols.warning} </Text>
+              </Box>
+              <Box flexShrink={1}>
+                <Text color="yellow" wrap="wrap">
+                  {c}
+                </Text>
+              </Box>
+            </Box>
+          ))}
+          {hiddenChanges > 0 && (
+            <Box marginLeft={2}>
+              <Text color="gray" dimColor>
+                {symbols.ellipsis} and {hiddenChanges} more change{hiddenChanges === 1 ? "" : "s"}
+              </Text>
+            </Box>
+          )}
         </Box>
       )}
 
-      {originalPlanId && (
-        <Box marginTop={0}>
-          <Text color="gray">Parent: </Text>
-          <Text color="white">{originalPlanId}</Text>
+      <Box marginTop={1} flexDirection="column">
+        <Box
+          marginTop={0}
+          flexDirection="row"
+          flexWrap="wrap"
+          justifyContent="space-between"
+          columnGap={2}
+        >
+          <Box flexShrink={0}>
+            <Text>
+              <Text color="gray">Replan depth: </Text>
+              <Text color="white">{replanDepth}</Text>
+            </Text>
+          </Box>
+          {riskLevel && (
+            <Box flexShrink={0}>
+              <Text>
+                <Text color="gray">Risk: </Text>
+                <Text bold color={getRiskColor(riskLevel)}>
+                  {riskLevel.toUpperCase()}
+                </Text>
+              </Text>
+            </Box>
+          )}
         </Box>
-      )}
 
-      <Box marginTop={0} justifyContent="space-between">
-        <Box>
-          <Text color="gray">Replan depth: </Text>
-          <Text color="white">{replanDepth}</Text>
-        </Box>
-        {riskLevel && (
-          <Box>
-            <Text color="gray">Risk: </Text>
-            <Text bold color={getRiskColor(riskLevel)}>
-              {riskLevel.toUpperCase()}
+        {originalPlanId && (
+          <Box marginTop={0}>
+            <Text wrap="wrap">
+              <Text color="gray">Original: </Text>
+              <Text color="white">{originalPlanId}</Text>
+            </Text>
+          </Box>
+        )}
+
+        {newPlanId && (
+          <Box marginTop={0}>
+            <Text wrap="wrap">
+              <Text color="gray">New: </Text>
+              <Text color="cyan">{newPlanId}</Text>
+            </Text>
+          </Box>
+        )}
+
+        {lineage.length > 0 && (
+          <Box marginTop={0}>
+            <Text wrap="wrap">
+              <Text color="gray">Lineage: </Text>
+              <Text color="gray">{lineage.join(" -> ")}</Text>
             </Text>
           </Box>
         )}
       </Box>
-
-      {workspaceChanges.length > 0 && (
-        <Box flexDirection="column" marginTop={0}>
-          <Text color="gray">Workspace changes:</Text>
-          {workspaceChanges.map((c, i) => (
-            <Text key={`replan-c-${i}`} color="yellow">
-              {"  "}⚠ {c}
-            </Text>
-          ))}
-        </Box>
-      )}
-
-      {newPlanSummary && (
-        <Box flexDirection="column" marginTop={0}>
-          <Text color="gray">Replacement plan preview:</Text>
-          <Text color="white">{newPlanSummary}</Text>
-        </Box>
-      )}
-
-      {lineage.length > 0 && (
-        <Box marginTop={0}>
-          <Text color="gray">Lineage: </Text>
-          <Text color="gray">{lineage.join(" -> ")}</Text>
-        </Box>
-      )}
 
       <ModalChoicePrompt
         note="(Note: Creating a replacement plan does NOT automatically execute it.)"

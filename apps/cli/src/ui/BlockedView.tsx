@@ -1,6 +1,7 @@
 import React from "react";
-import { Box, Text } from "ink";
+import { Box, Text, useStdout } from "ink";
 import { ModalChoicePrompt } from "./ModalChoicePrompt.js";
+import { symbols } from "./symbols.js";
 
 export interface BlockedViewProps {
   planId?: string;
@@ -23,49 +24,74 @@ export const BlockedView: React.FC<BlockedViewProps> = ({
   onChange,
   onSubmit
 }) => {
+  const { stdout } = useStdout();
+  const rows = stdout?.rows ?? 24;
+  const maxVisibleSteps = Math.max(2, Math.min(5, rows - 16));
+  const visibleSteps = affectedSteps.slice(0, maxVisibleSteps);
+  const hiddenSteps = Math.max(0, affectedSteps.length - visibleSteps.length);
+
   return (
     <Box
       flexDirection="column"
       borderStyle="round"
       borderColor="red"
       paddingX={1}
-      marginY={1}
+      marginY={rows <= 24 ? 0 : 1}
     >
       <Box marginBottom={0}>
         <Text bold color="red">
-          ⚠ Plan execution blocked
+          {symbols.warning} Plan execution blocked
         </Text>
       </Box>
 
-      {planId && (
-        <Box marginTop={0}>
-          <Text color="gray">Plan: </Text>
-          <Text color="white" bold>
-            {planId}
-          </Text>
-        </Box>
-      )}
-
-      {stepInfo && (
-        <Box marginTop={0}>
-          <Text color="gray">Step: </Text>
-          <Text color="white">{stepInfo}</Text>
-        </Box>
-      )}
-
-      <Box marginTop={0} flexDirection="column">
+      <Box marginTop={1} flexDirection="column">
         <Text color="gray">Reason:</Text>
-        <Text color="red">{reason}</Text>
+        <Text color="red" wrap="wrap">
+          {reason}
+        </Text>
       </Box>
 
       {affectedSteps.length > 0 && (
-        <Box flexDirection="column" marginTop={0}>
+        <Box flexDirection="column" marginTop={1}>
           <Text color="gray">Affected steps:</Text>
-          {affectedSteps.map((s, i) => (
-            <Text key={`aff-${i}`} color="white">
-              {"  "}• {s}
-            </Text>
+          {visibleSteps.map((s, i) => (
+            <Box key={`aff-${i}`} marginLeft={2} flexDirection="row">
+              <Box flexShrink={0}>
+                <Text color="gray">{symbols.bullet} </Text>
+              </Box>
+              <Box flexShrink={1}>
+                <Text color="white" wrap="wrap">
+                  {s}
+                </Text>
+              </Box>
+            </Box>
           ))}
+          {hiddenSteps > 0 && (
+            <Box marginLeft={2}>
+              <Text color="gray" dimColor>
+                {symbols.ellipsis} and {hiddenSteps} more step{hiddenSteps === 1 ? "" : "s"}
+              </Text>
+            </Box>
+          )}
+        </Box>
+      )}
+
+      {(planId || stepInfo) && (
+        <Box marginTop={1} flexDirection="column">
+          {stepInfo && (
+            <Text wrap="wrap">
+              <Text color="gray">Step: </Text>
+              <Text color="white">{stepInfo}</Text>
+            </Text>
+          )}
+          {planId && (
+            <Text wrap="wrap">
+              <Text color="gray">Plan: </Text>
+              <Text color="white" bold>
+                {planId}
+              </Text>
+            </Text>
+          )}
         </Box>
       )}
 
