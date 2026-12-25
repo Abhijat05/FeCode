@@ -1480,6 +1480,22 @@ describe("Phase 5AF: V1 CLI Experience & Responsive TUI", () => {
       const { lastFrame } = render(<CurrentStepView />);
       expect(lastFrame()).toBe("");
     });
+
+    it("keeps Risk badge intact and stays within 3 lines on narrow 48-column viewports", () => {
+      const { lastFrame } = render(
+        <CurrentStepView
+          toolName="execute_command"
+          command="npm run test --workspace=packages/agent -- --reporter=verbose"
+          objective="Verify agent execution mode boundaries across long directory paths"
+          riskLevel="critical"
+          columns={48}
+        />
+      );
+      const frame = lastFrame() ?? "";
+      expect(frame).toContain("Risk: critical");
+      expect(frame).not.toContain("Risk:\ncritical");
+      expect(frame.split("\n").length).toBeLessThanOrEqual(3);
+    });
   });
 
   describe("AppShell Responsive Layout & Truncation", () => {

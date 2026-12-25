@@ -23,6 +23,7 @@ export interface CurrentStepViewProps {
   target?: string;
   command?: string;
   durationMs?: number;
+  columns?: number;
 }
 
 export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
@@ -36,7 +37,8 @@ export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
   toolName,
   target,
   command,
-  durationMs
+  durationMs,
+  columns: explicitColumns
 }) => {
   if (!title && !toolName && !command) {
     return null;
@@ -49,30 +51,40 @@ export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
 
   const now = useAnimationClock(true, 90);
   const { stdout } = useStdout();
-  const cols = stdout?.columns ?? 80;
-  const maxContentLen = Math.max(24, cols - 20);
+  const cols = explicitColumns ?? stdout?.columns ?? 80;
+  const innerCols = Math.max(20, cols);
+  const riskReserve = cols >= 42 ? 6 + riskLevel.length + 2 : 0;
+  const headerBudget = Math.max(
+    10,
+    innerCols - 2 - stepPrefix.length - 1 - riskReserve
+  );
+  const maxContentLen = Math.max(12, innerCols - 12);
   const sanitizeSingleLine = (val?: string) =>
     val ? sanitizeUiText(val, { singleLine: true }).replace(/\s+/g, " ").trim() : undefined;
   const headerLabel = truncateText(
     sanitizeSingleLine(title || toolName || command) || "",
-    Math.max(24, cols - 32)
+    headerBudget
   );
   const compactInvocation = truncateText(
     sanitizeSingleLine(formatCompactToolInvocation(toolName || "", target, command)) || "",
     maxContentLen
   );
   const compactObjective = objective
-    ? truncateText(sanitizeSingleLine(objective) || "", maxContentLen)
+    ? truncateText(sanitizeSingleLine(objective) || "", Math.max(12, innerCols - 8))
     : undefined;
 
   return (
     <Box
       flexDirection="column"
-      paddingLeft={1}
       marginY={0}
     >
-      <Box justifyContent="space-between">
-        <Box>
+      <Box
+        flexDirection="row"
+        flexWrap="wrap"
+        justifyContent="space-between"
+        columnGap={1}
+      >
+        <Box flexShrink={1}>
           <Text>
             <ActivitySprite
               isActive={true}
@@ -84,47 +96,55 @@ export const CurrentStepView: React.FC<CurrentStepViewProps> = ({
             <Text bold color="white">{headerLabel}</Text>
           </Text>
         </Box>
-        <Box>
-          <Text color="gray">Risk: </Text>
-          <Text bold color={getRiskColor(riskLevel)}>
-            {riskLevel.toLowerCase()}
-          </Text>
-        </Box>
+        {cols >= 42 && (
+          <Box flexShrink={0}>
+            <Text color="gray">Risk: </Text>
+            <Text bold color={getRiskColor(riskLevel)}>
+              {riskLevel.toLowerCase()}
+            </Text>
+          </Box>
+        )}
       </Box>
 
       {compactObjective && (
         <Box marginTop={0}>
-          <Text color="gray">Goal: </Text>
-          <Text color="white">{compactObjective}</Text>
+          <Text wrap="wrap">
+            <Text color="gray">Goal: </Text>
+            <Text color="white">{compactObjective}</Text>
+          </Text>
         </Box>
       )}
 
-      <Box marginTop={0} flexWrap="wrap">
+      <Box marginTop={0} flexDirection="row" flexWrap="wrap" columnGap={2}>
         {toolName && (
-          <Box marginRight={2}>
-            <Text color={getToolBadgeInfo(toolName).color} bold>
-              [{getToolBadgeInfo(toolName).label.toUpperCase()}]{" "}
+          <Box flexShrink={1}>
+            <Text wrap="wrap">
+              <Text color={getToolBadgeInfo(toolName).color} bold>
+                [{getToolBadgeInfo(toolName).label.toUpperCase()}]{" "}
+              </Text>
+              <Text bold color="white">{compactInvocation}</Text>
             </Text>
-            <Text bold color="white">{compactInvocation}</Text>
           </Box>
         )}
         {!toolName && command && (
-          <Box marginRight={2}>
-            <Text color="yellow">{symbols.dot} {truncateText(`bash(${sanitizeSingleLine(command) || ""})`, maxContentLen)}</Text>
+          <Box flexShrink={1}>
+            <Text color="yellow" wrap="wrap">
+              {symbols.dot} {truncateText(`bash(${sanitizeSingleLine(command) || ""})`, maxContentLen)}
+            </Text>
           </Box>
         )}
         {checkpointRequired && (
-          <Box marginRight={2}>
+          <Box flexShrink={0}>
             <Text color="yellow">{symbols.bullet} checkpoint required</Text>
           </Box>
         )}
         {verificationRequired && (
-          <Box marginRight={2}>
+          <Box flexShrink={0}>
             <Text color="cyan">{symbols.bullet} verify required</Text>
           </Box>
         )}
         {durationMs !== undefined && durationMs > 0 && (
-          <Box>
+          <Box flexShrink={0}>
             <Text color="gray">
               Elapsed:{" "}
               {durationMs >= 1000
