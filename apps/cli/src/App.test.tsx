@@ -4342,4 +4342,47 @@ describe("CLI App Component", () => {
       expect(frame.match(/FeCode/g)?.length).toBe(1);
     });
   });
+
+  describe("Execution Mode Cycling (Plan / Accept Edits / Auto)", () => {
+    it("defaults to Auto mode with one-time notice, cycles with Shift+Tab, and forwards executionMode to agent.run()", async () => {
+      const mockAgent = new MockAgent();
+      const recordedModes: Array<string | undefined> = [];
+      mockAgent.runFn = async function* (input) {
+        recordedModes.push(input.executionMode);
+        yield { type: "text", content: `Ran in ${input.executionMode}` };
+        yield { type: "done" };
+      };
+
+      const { lastFrame, stdin } = render(<App agent={mockAgent} cwd="/test" />);
+      await delay(50);
+
+      const initialFrame = lastFrame() ?? "";
+      expect(initialFrame).toContain("Auto (default)");
+      expect(initialFrame).toContain("shift+tab to switch");
+
+      // Shift+Tab: Auto -> Plan -> Accept Edits -> Auto
+      stdin.write("\x1b[Z");
+      await delay(50);
+      const planFrame = lastFrame() ?? "";
+      expect(planFrame).toContain("Plan mode (read-only)");
+      expect(planFrame).not.toContain("Auto (default)");
+
+      stdin.write("\x1b[Z");
+      await delay(50);
+      expect(lastFrame() ?? "").toContain("Accept Edits");
+
+      stdin.write("\x1b[Z");
+      await delay(50);
+      expect(lastFrame() ?? "").toContain("Auto mode");
+
+      // Switch to Plan via /mode command and submit a prompt
+      await typeAndSubmit(stdin, "/mode plan");
+      await delay(50);
+      expect(lastFrame() ?? "").toContain("Switched execution mode to Plan (read-only)");
+
+      await typeAndSubmit(stdin, "Inspect repo");
+      await delay(100);
+      expect(recordedModes).toEqual(["plan"]);
+    });
+  });
 });

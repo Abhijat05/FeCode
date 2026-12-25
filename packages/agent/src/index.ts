@@ -1,8 +1,15 @@
 import type {
   ApprovalRequest,
+  ExecutionMode,
   ModelProvider,
   ToolCall,
   ToolResult
+} from "@fecode/models";
+export {
+  EXECUTION_MODE_ORDER,
+  getNextExecutionMode,
+  parseExecutionMode,
+  type ExecutionMode
 } from "@fecode/models";
 import type { ID } from "@fecode/shared";
 
@@ -24,6 +31,7 @@ export interface AgentInput {
   cwd: string;
   sessionId?: string;
   provider?: ModelProvider;
+  executionMode?: ExecutionMode;
   id?: ID;
   parentRunId?: string;
   resumeDepth?: number;

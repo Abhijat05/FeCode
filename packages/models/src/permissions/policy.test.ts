@@ -118,4 +118,26 @@ describe("Permission Policy & Manager", () => {
     const decision = await resolver.resolve(request);
     expect(decision).toEqual({ approved: false, reason: "Tool execution was denied by policy." });
   });
+
+  it("enforces execution modes in DefaultPermissionPolicy", () => {
+    const policy = new DefaultPermissionPolicy();
+
+    // plan: read allowed, write/execute/network denied
+    expect(policy.checkPermission(readTool, { ...dummyContext, executionMode: "plan" }).type).toBe("allowed");
+    expect(policy.checkPermission(writeTool, { ...dummyContext, executionMode: "plan" }).type).toBe("denied");
+    expect(policy.checkPermission(executeTool, { ...dummyContext, executionMode: "plan" }).type).toBe("denied");
+    expect(policy.checkPermission(networkTool, { ...dummyContext, executionMode: "plan" }).type).toBe("denied");
+
+    // accept_edits: read + write allowed, execute + network require approval
+    expect(policy.checkPermission(readTool, { ...dummyContext, executionMode: "accept_edits" }).type).toBe("allowed");
+    expect(policy.checkPermission(writeTool, { ...dummyContext, executionMode: "accept_edits" }).type).toBe("allowed");
+    expect(policy.checkPermission(executeTool, { ...dummyContext, executionMode: "accept_edits" }).type).toBe("requires_approval");
+    expect(policy.checkPermission(networkTool, { ...dummyContext, executionMode: "accept_edits" }).type).toBe("requires_approval");
+
+    // auto: all categories allowed at policy level (secret/critical guards still apply in runtime)
+    expect(policy.checkPermission(readTool, { ...dummyContext, executionMode: "auto" }).type).toBe("allowed");
+    expect(policy.checkPermission(writeTool, { ...dummyContext, executionMode: "auto" }).type).toBe("allowed");
+    expect(policy.checkPermission(executeTool, { ...dummyContext, executionMode: "auto" }).type).toBe("allowed");
+    expect(policy.checkPermission(networkTool, { ...dummyContext, executionMode: "auto" }).type).toBe("allowed");
+  });
 });

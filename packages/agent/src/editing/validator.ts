@@ -90,6 +90,30 @@ export function getSecretReadApprovalReason(
   args: unknown,
   cwd: string
 ): string | null {
+  if (toolName === "execute_command") {
+    const rawCmd =
+      args && typeof args === "object" && !Array.isArray(args)
+        ? (args as { command?: unknown }).command
+        : undefined;
+    if (typeof rawCmd !== "string" || !rawCmd.trim()) {
+      return null;
+    }
+    const tokens = rawCmd
+      .split(/\s+/)
+      .map((t) => t.replace(/^['"]|['"]$/g, "").trim())
+      .filter(Boolean);
+    for (const token of tokens) {
+      if (isSecretFile(token)) {
+        return `Command referencing protected secret file '${path.basename(token)}' requires explicit user approval.`;
+      }
+      const pathRes = resolveSafePath(cwd, token);
+      if (!("error" in pathRes) && isResolvedSecretPath(pathRes)) {
+        return `Command referencing protected secret file '${pathRes.displayPath}' requires explicit user approval.`;
+      }
+    }
+    return null;
+  }
+
   if (toolName !== "read_file" && toolName !== "search_files") {
     return null;
   }

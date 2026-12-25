@@ -14,6 +14,7 @@ export const HelpView: React.FC<HelpViewProps> = ({
   const commands = [
     { cmd: "/help", desc: "Show available commands & keyboard shortcuts" },
     { cmd: "/status", desc: "Show current session, model, and project context" },
+    { cmd: "/mode", desc: "View or switch execution mode (plan/accept-edits/auto)" },
     { cmd: "/plan", desc: "Display current active task plan" },
     { cmd: "/plan <id>", desc: "Display specific task plan" },
     { cmd: "/runs", desc: "List recent durable historical runs" },
@@ -172,12 +173,13 @@ export const HelpView: React.FC<HelpViewProps> = ({
       {compactShortcuts || isNarrow ? (
         <Box>
           <Text color="gray" wrap="wrap">
-            <Text bold color="yellow">Ctrl+C</Text> exit ·{" "}
+            <Text bold color="yellow">Ctrl+C</Text> ·{" "}
+            <Text bold color="yellow">Shift+Tab</Text> mode ·{" "}
             <Text bold color="yellow">[p]</Text> plan ·{" "}
             <Text bold color="yellow">[r]</Text> runs ·{" "}
-            <Text bold color="yellow">[d]</Text> diagnostics ·{" "}
+            <Text bold color="yellow">[d]</Text> diag ·{" "}
             <Text bold color="yellow">[?]</Text> help ·{" "}
-            <Text bold color="yellow">Esc</Text> main
+            <Text bold color="yellow">Esc</Text>
           </Text>
         </Box>
       ) : (

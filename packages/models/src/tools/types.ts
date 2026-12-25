@@ -1,8 +1,11 @@
+import type { ExecutionMode } from "../permissions/types.js";
+
 export type ToolPermissionCategory = "read" | "write" | "execute" | "network";
 
 export interface ToolContext {
   cwd: string;
   signal: AbortSignal;
+  executionMode?: ExecutionMode;
 }
 
 export interface ToolResult<T = unknown> {

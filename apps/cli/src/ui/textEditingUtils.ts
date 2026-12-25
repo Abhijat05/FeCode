@@ -223,6 +223,8 @@ export function resolveKeyAction(
     key.downArrow ||
     key.tab ||
     (key.shift && key.tab) ||
+    input === "\x1b[Z" ||
+    input === "[Z" ||
     (key.ctrl && input === "c")
   ) {
     return { type: "ignore" };

@@ -29,6 +29,7 @@ export const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
       { key: "[Ctrl+P/N]", desc: "Previous / next prompt history" },
       { key: "[↑ / ↓]", desc: "Navigate command suggestions" },
       { key: "[Tab]", desc: "Auto-complete selected command" },
+      { key: "[Shift+Tab]", desc: "Cycle Plan → Accept Edits → Auto mode" },
       { key: "[Enter]", desc: "Submit prompt or execute command" }
     ]
   },

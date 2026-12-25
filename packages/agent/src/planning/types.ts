@@ -191,6 +191,7 @@ export interface PlanStalenessResult {
 export interface PlanExecutorContext {
   runId: string;
   cwd: string;
+  executionMode?: import("@fecode/models").ExecutionMode;
   signal?: AbortSignal;
   initialFingerprint?: import("../history/types.js").WorkspaceFingerprint;
   initialGitBranch?: string;
@@ -748,6 +749,7 @@ export interface ExecutionHandoffContext {
   planId: string;
   step: PlanStep;
   cwd: string;
+  executionMode?: import("@fecode/models").ExecutionMode;
   gitRepository?: import("../git/types.js").GitRepository;
   signal?: AbortSignal;
   isResume?: boolean;

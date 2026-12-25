@@ -36,7 +36,10 @@ import {
   type StoredProviderProfile,
   type CredentialStore,
   type McpRegistrationResult,
-  estimateTokens
+  estimateTokens,
+  getNextExecutionMode,
+  parseExecutionMode,
+  type ExecutionMode
 } from "@fecode/agent";
 import { createModelProvider, type ApprovalRequest, type ModelMessage } from "@fecode/models";
 import { InteractiveApprovalResolver } from "./approvalResolver.js";
@@ -109,6 +112,7 @@ export interface AppProps {
   credentialStore?: CredentialStore;
   needsOnboarding?: boolean;
   mcpStatus?: McpRegistrationResult;
+  initialExecutionMode?: ExecutionMode;
 }
 
 export const App: React.FC<AppProps> = ({
@@ -133,7 +137,8 @@ export const App: React.FC<AppProps> = ({
   profileStore: profileStoreProp,
   credentialStore: credentialStoreProp,
   needsOnboarding = false,
-  mcpStatus
+  mcpStatus,
+  initialExecutionMode = "auto"
 }) => {
   const gitRepo = useMemo(
     () => gitRepoProp || new DefaultGitRepository(),
@@ -437,6 +442,10 @@ export const App: React.FC<AppProps> = ({
   const exitTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastCtrlCTimeRef = useRef<number>(0);
   const [compactionNotice, setCompactionNotice] = useState<string | null>(null);
+  const [executionMode, setExecutionMode] = useState<ExecutionMode>(initialExecutionMode);
+  const [showAutoModeNotice, setShowAutoModeNotice] = useState<boolean>(
+    initialExecutionMode === "auto"
+  );
   const [pendingApproval, setPendingApproval] = useState<ApprovalRequest | null>(
     null
   );
@@ -864,6 +873,16 @@ export const App: React.FC<AppProps> = ({
         if (!isCtrlC) {
           return;
         }
+      }
+
+      // Shift+Tab: cycle execution mode (Plan -> Accept Edits -> Auto)
+      const isShiftTab =
+        (key.tab && key.shift) || input === "\x1b[Z" || input === "[Z";
+      if (isShiftTab && !hasModal) {
+        const nextMode = getNextExecutionMode(executionMode);
+        setExecutionMode(nextMode);
+        setShowAutoModeNotice(false);
+        return;
       }
 
       // Tab: select top autocomplete suggestion
@@ -2138,12 +2157,78 @@ export const App: React.FC<AppProps> = ({
       }
 
       if (cmd === "/status") {
+        const modeLabel =
+          executionMode === "plan"
+            ? "Plan (read-only)"
+            : executionMode === "accept_edits"
+              ? "Accept Edits"
+              : "Auto";
         setTurns((prev) => [
           ...prev,
           {
             id: `cmd-${Date.now()}`,
             prompt: trimmed,
-            response: `FeCode\n\nProvider:          ${currentProviderName || providerName || "unknown"}\nModel:             ${currentModelName || modelName || "unknown"}\nWorking directory: ${cwd}\nSession:           ${sessionId}\n`,
+            response: `FeCode\n\nProvider:          ${currentProviderName || providerName || "unknown"}\nModel:             ${currentModelName || modelName || "unknown"}\nMode:              ${modeLabel}\nWorking directory: ${cwd}\nSession:           ${sessionId}\n`,
+            status: "done"
+          }
+        ]);
+        return;
+      }
+
+      if (cmd === "/mode") {
+        if (!arg) {
+          const modeLabel =
+            executionMode === "plan"
+              ? "Plan (read-only)"
+              : executionMode === "accept_edits"
+                ? "Accept Edits"
+                : "Auto";
+          setShowAutoModeNotice(false);
+          setTurns((prev) => [
+            ...prev,
+            {
+              id: `cmd-${Date.now()}`,
+              prompt: trimmed,
+              response:
+                `Current mode: ${modeLabel}\n\n` +
+                `Available modes (cycle with Shift+Tab or /mode <name>):\n` +
+                `  plan          Read-only exploration & planning (no file edits or commands)\n` +
+                `  accept-edits  Auto-approve workspace file edits (commands still prompt)\n` +
+                `  auto          Auto-approve edits and commands (private/secret access still prompts)\n`,
+              status: "done"
+            }
+          ]);
+          return;
+        }
+
+        const parsedMode = parseExecutionMode(arg);
+        if (!parsedMode) {
+          setTurns((prev) => [
+            ...prev,
+            {
+              id: `cmd-${Date.now()}`,
+              prompt: trimmed,
+              response: `✗ Unknown mode "${arg}". Usage: /mode [plan|accept-edits|auto]\n`,
+              status: "error"
+            }
+          ]);
+          return;
+        }
+
+        setExecutionMode(parsedMode);
+        setShowAutoModeNotice(false);
+        const label =
+          parsedMode === "plan"
+            ? "Plan (read-only)"
+            : parsedMode === "accept_edits"
+              ? "Accept Edits"
+              : "Auto";
+        setTurns((prev) => [
+          ...prev,
+          {
+            id: `cmd-${Date.now()}`,
+            prompt: trimmed,
+            response: `✓ Switched execution mode to ${label}.\n`,
             status: "done"
           }
         ]);
@@ -3169,10 +3254,12 @@ export const App: React.FC<AppProps> = ({
 
       const expandedMessage = expandPastedTokens(trimmed, pastedTextsRef.current);
 
+      setShowAutoModeNotice(false);
       const stream = agent.run({
         message: expandedMessage,
         cwd,
-        sessionId
+        sessionId,
+        executionMode
       });
 
       let accumulatedRawText = "";
@@ -4436,6 +4523,8 @@ export const App: React.FC<AppProps> = ({
             suggestions={commandSuggestions}
             selectedSuggestion={selectedSuggestion}
             maxSuggestionsVisible={terminalRows <= 24 ? 3 : terminalRows <= 32 ? 4 : 6}
+            executionMode={executionMode}
+            showDefaultModeNotice={showAutoModeNotice}
           />
         )}
       </Box>

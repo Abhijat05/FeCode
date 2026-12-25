@@ -1,4 +1,4 @@
-import type { ModelProvider, ApprovalDecision } from "@fecode/models";
+import type { ModelProvider, ApprovalDecision, ExecutionMode } from "@fecode/models";
 import type { TaskRiskLevel, TaskRiskAssessment, TaskRiskContext } from "../policy/types.js";
 import type { AgentRunStatus } from "../run/types.js";
 import type {
@@ -223,6 +223,7 @@ export interface TaskSubmissionRequest {
   cwd: string;
   sessionId?: string;
   provider?: ModelProvider;
+  executionMode?: ExecutionMode;
   signal?: AbortSignal;
   parentRunId?: string;
   resumeRunId?: string;

@@ -9,6 +9,7 @@ export interface CommandDef {
 export const COMMANDS: CommandDef[] = [
   { command: "/help",           category: "System",             description: "Show available commands & keyboard shortcuts" },
   { command: "/status",         category: "Task & Plan",        description: "Show current session, model, and project context" },
+  { command: "/mode",           category: "Task & Plan",        description: "View or switch execution mode (plan, accept-edits, auto)" },
   { command: "/plan",           category: "Navigation",         description: "Display current active task plan (or /plan <runId>)" },
   { command: "/runs",           category: "Navigation",         description: "List recent durable historical runs (/runs [--all] [limit])" },
   { command: "/run",            category: "History & Recovery", description: "Inspect specific historical run by ID (/run <id>)" },

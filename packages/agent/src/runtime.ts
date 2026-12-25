@@ -7,6 +7,7 @@ import type {
   ApprovalDecision,
   ApprovalRequest,
   ApprovalResolver,
+  ExecutionMode,
   ModelMessage,
   ModelProvider,
   ModelRequest,
@@ -234,6 +235,7 @@ export interface AgentRuntimeOptions {
   maxIdenticalToolCalls?: number;
   maxTurns?: number;
   eagerToolDispatch?: boolean;
+  executionMode?: ExecutionMode;
 }
 
 export class AgentRuntime implements Agent {
@@ -276,6 +278,7 @@ export class AgentRuntime implements Agent {
   private readonly handoffManager: ExecutionHandoffManager;
   private readonly maxReplanDepth: number;
   private readonly eagerToolDispatch: boolean;
+  private defaultExecutionMode?: ExecutionMode;
   private readonly completionTracker: TaskCompletionTracker = new TaskCompletionTracker();
   private readonly safeEditValidator: SafeEditValidator = new SafeEditValidator();
   private readonly commandPolicy: CommandPolicy = new DefaultCommandPolicy();
@@ -311,6 +314,7 @@ export class AgentRuntime implements Agent {
     this.eagerToolDispatch =
       options.eagerToolDispatch ??
       (process.env.FE_EAGER_TOOL_DISPATCH === "true");
+    this.defaultExecutionMode = options.executionMode;
     this.emitRunEvents = options.emitRunEvents ?? false;
     this.projectContext = options.projectContext;
     this.skillRegistry = options.skillRegistry;
@@ -1378,6 +1382,8 @@ export class AgentRuntime implements Agent {
       }
     }
 
+    const activeExecutionMode = input.executionMode ?? this.defaultExecutionMode;
+
     const composedPrompt = composeSystemPromptParts({
       baseSystemPrompt: this.systemPrompt,
       policies,
@@ -1388,7 +1394,8 @@ export class AgentRuntime implements Agent {
       codeContext,
       strategyGuidance: decision.guidance,
       taskKind: decision.taskKind,
-      readOnlyTask: decision.readOnly
+      readOnlyTask: decision.readOnly || activeExecutionMode === "plan",
+      executionMode: activeExecutionMode
     });
     const activeSystemPrompt = composedPrompt.system;
     const requestReasoningEffort = this.resolveReasoningEffort(decision);
@@ -1412,9 +1419,13 @@ export class AgentRuntime implements Agent {
         }
 
         const registeredTools = this.registry.list();
+        const modeFilteredTools =
+          activeExecutionMode === "plan"
+            ? registeredTools.filter((t) => (t.permissionCategory || "read") === "read")
+            : registeredTools;
         const toolDefinitions = isForcedFinalTurn
           ? []
-          : registeredTools
+          : modeFilteredTools
               .slice()
               .sort((a, b) => {
                 const aMcp = a.name.startsWith("mcp_") ? 1 : 0;
@@ -2082,8 +2093,10 @@ export class AgentRuntime implements Agent {
       yield toolStartEv;
     }
 
+    const activeExecutionMode = input.executionMode ?? this.defaultExecutionMode;
     const toolContext = {
       cwd: input.cwd,
+      executionMode: activeExecutionMode,
       signal: this.activeController?.signal || new AbortController().signal
     };
 
@@ -2233,6 +2246,21 @@ export class AgentRuntime implements Agent {
               type: "requires_approval",
               reason: secretReadReason
             };
+          } else {
+            const toolOnlyRisk = this.executionPolicy.assess({
+              userMessage: "",
+              cwd: input.cwd,
+              affectedFiles: affectedFilePath ? [affectedFilePath] : [],
+              operations: [normalizedCall.name]
+            });
+            if (toolOnlyRisk.requiresExplicitApproval) {
+              decision = {
+                type: "requires_approval",
+                reason:
+                  toolOnlyRisk.reasons.join("; ") ||
+                  `Critical-risk operation '${normalizedCall.name}' requires explicit user approval.`
+              };
+            }
           }
         }
 
@@ -2244,8 +2272,8 @@ export class AgentRuntime implements Agent {
             code: "PERMISSION_DENIED"
           }
         };
-      } else if (decision.type === "requires_approval") {
-        let skipApproval = false;
+      } else {
+        let shortCircuitResult: ToolResult | undefined;
         let changeReview: unknown;
         let pinnedCall: ToolCall = normalizedCall;
 
@@ -2263,8 +2291,7 @@ export class AgentRuntime implements Agent {
             args.oldText === args.newText
           ) {
             // No-op edit: identical oldText and newText
-            skipApproval = true;
-            result = {
+            shortCircuitResult = {
               success: true,
               output: {
                 path: args.path || "",
@@ -2287,8 +2314,7 @@ export class AgentRuntime implements Agent {
             );
 
             if (!validated.valid) {
-              skipApproval = true;
-              result = {
+              shortCircuitResult = {
                 success: false,
                 error: validated.error
               };
@@ -2296,8 +2322,7 @@ export class AgentRuntime implements Agent {
               const stats = calculateDiffStats(validated.diff);
               if (stats.additions === 0 && stats.deletions === 0) {
                 // No-op (+0 -0)
-                skipApproval = true;
-                result = {
+                shortCircuitResult = {
                   success: true,
                   output: {
                     path: validated.displayPath,
@@ -2341,8 +2366,7 @@ export class AgentRuntime implements Agent {
           );
 
           if (!validated.valid) {
-            skipApproval = true;
-            result = {
+            shortCircuitResult = {
               success: false,
               error: validated.error
             };
@@ -2351,8 +2375,7 @@ export class AgentRuntime implements Agent {
             validated.originalContent !== ""
           ) {
             // No-op write: identical content
-            skipApproval = true;
-            result = {
+            shortCircuitResult = {
               success: true,
               output: {
                 path: validated.displayPath,
@@ -2387,8 +2410,7 @@ export class AgentRuntime implements Agent {
         } else if (normalizedCall.name === "execute_command") {
           const cmd = ((normalizedCall.arguments || {}) as { command?: string }).command;
           if (!cmd || typeof cmd !== "string" || !cmd.trim()) {
-            skipApproval = true;
-            result = {
+            shortCircuitResult = {
               success: false,
               error: {
                 message: "The 'command' argument is required for execute_command.",
@@ -2398,8 +2420,7 @@ export class AgentRuntime implements Agent {
           } else {
             const cmdDecision = this.commandPolicy.validate(cmd);
             if (cmdDecision.type === "denied") {
-              skipApproval = true;
-              result = {
+              shortCircuitResult = {
                 success: false,
                 error: {
                   message: `${cmdDecision.code}: ${cmdDecision.reason}`,
@@ -2410,7 +2431,9 @@ export class AgentRuntime implements Agent {
           }
         }
 
-        if (!skipApproval) {
+        if (shortCircuitResult) {
+          result = shortCircuitResult;
+        } else if (decision.type === "requires_approval") {
           const approvalRequest: ApprovalRequest = {
             id: `approval-${normalizedCall.id}`,
             toolName: tool.name,
@@ -2446,9 +2469,9 @@ export class AgentRuntime implements Agent {
               }
             };
           }
+        } else {
+          result = await this.executor.execute(pinnedCall, toolContext);
         }
-      } else {
-        result = await this.executor.execute(normalizedCall, toolContext);
       }
     }
   }

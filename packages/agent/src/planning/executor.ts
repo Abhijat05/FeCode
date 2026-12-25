@@ -338,6 +338,7 @@ export class DefaultPlanExecutor implements PlanExecutor {
           planId: activePlan.planId,
           step,
           cwd: context.cwd,
+          executionMode: context.executionMode,
           gitRepository: this.options.gitRepository,
           signal: context.signal,
           isResume,
@@ -389,6 +390,7 @@ export class DefaultPlanExecutor implements PlanExecutor {
           if (this.options.commandExecutor) {
             const toolContext = {
               cwd: context.cwd,
+              executionMode: context.executionMode,
               signal: context.signal || new AbortController().signal
             };
             const verifyTool = this.options.registry.get("execute_command") || {

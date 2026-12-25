@@ -1,3 +1,4 @@
+import type { ExecutionMode } from "@fecode/models";
 import type { ProjectContext } from "../project/types.js";
 import type { Skill } from "./types.js";
 import type { AgentPolicy } from "../policies/types.js";
@@ -22,6 +23,7 @@ export interface ComposeSystemPromptOptions {
   strategyGuidance?: string;
   taskKind?: "conceptual" | "git_inspect" | "code_inspect" | "explore" | "verify" | "implement";
   readOnlyTask?: boolean;
+  executionMode?: ExecutionMode;
 }
 
 export interface ComposedSystemPromptParts {
@@ -192,6 +194,15 @@ export function composeSystemPromptParts(
 
   if (options.strategyGuidance && options.strategyGuidance.trim().length > 0) {
     dynamicSections.push(`## Execution Strategy Guidance\n\n${options.strategyGuidance.trim()}`);
+  }
+
+  if (options.executionMode === "plan") {
+    dynamicSections.push(
+      `## Execution Mode: Plan (Read-Only)\n\n` +
+        `- You are currently in **Plan mode** (strictly read-only).\n` +
+        `- Only read-only inspection tools (\`read_file\`, \`list_directory\`, \`search_files\`) are permitted; file edits and command execution are disabled.\n` +
+        `- Explore the relevant files and produce a clear, concrete implementation plan (files to change, step-by-step edits, and verification steps) without claiming any edits were applied. The user can switch to Accept Edits or Auto mode with Shift+Tab when ready to execute.`
+    );
   }
 
   const staticPrefix = staticSections.join("\n\n");

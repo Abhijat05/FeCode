@@ -596,6 +596,7 @@ export class DefaultExecutionHandoffManager implements ExecutionHandoffManager {
 
     const toolContext: ToolContext = {
       cwd: context.cwd,
+      executionMode: context.executionMode,
       signal: context.signal || new AbortController().signal
     };
 

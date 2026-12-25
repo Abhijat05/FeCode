@@ -7,6 +7,8 @@ import { DefaultToolRegistry, AutoApproveResolver, AutoDenyResolver } from "@fec
 import { AgentRuntime } from "./runtime.js";
 import { ListDirectoryTool } from "./tools/listDirectory.js";
 import { ReadFileTool } from "./tools/readFile.js";
+import { WriteFileTool } from "./tools/writeFile.js";
+import { ExecuteCommandTool } from "./commands/executeCommandTool.js";
 import { MockWriteTool } from "./tools/mockWriteTool.js";
 import type { AgentEvent } from "./index.js";
 
@@ -172,5 +174,157 @@ describe("Permission and Approval Integration Tests", () => {
     const textEvent = events.find((e) => e.type === "text");
     expect(textEvent).toBeDefined();
     expect(runtime.getState().status).toBe("completed");
+  });
+
+  it("4. Plan mode filters non-read tools and denies mutating tool calls", async () => {
+    const provider = new MockPermissionModelProvider();
+    const registry = new DefaultToolRegistry();
+    registry.register(new ReadFileTool());
+    registry.register(new WriteFileTool());
+    registry.register(new ExecuteCommandTool());
+
+    let seenTools: string[] = [];
+    let seenSystem = "";
+    let turn = 0;
+    provider.generateFn = async function* (req) {
+      turn++;
+      seenTools = (req.tools || []).map((t) => t.name);
+      seenSystem = req.system || "";
+      if (turn === 1) {
+        yield {
+          type: "tool_call",
+          call: { id: "call-write-plan", name: "write_file", arguments: { path: "new.txt", content: "blocked" } }
+        };
+        yield { type: "completed" };
+      } else {
+        yield { type: "text_delta", content: "Plan ready." };
+        yield { type: "completed" };
+      }
+    };
+
+    const runtime = new AgentRuntime(provider, { registry });
+    const events: AgentEvent[] = [];
+    for await (const event of runtime.run({ message: "Implement feature", cwd: tmpDir, executionMode: "plan" })) {
+      events.push(event);
+    }
+
+    expect(seenTools).toEqual(["read_file"]);
+    expect(seenSystem).toContain("Execution Mode: Plan (Read-Only)");
+    const resultEvent = events.find((e) => e.type === "tool_result");
+    expect(resultEvent).toBeDefined();
+    if (resultEvent && resultEvent.type === "tool_result") {
+      expect(resultEvent.result.success).toBe(false);
+      expect(resultEvent.result.error?.code).toBe("PERMISSION_DENIED");
+    }
+  });
+
+  it("5. Accept Edits mode auto-approves workspace edits (with SafeEditValidator) while still prompting for execute_command", async () => {
+    const provider = new MockPermissionModelProvider();
+    const registry = new DefaultToolRegistry();
+    registry.register(new WriteFileTool());
+    registry.register(new ExecuteCommandTool());
+
+    let turn = 0;
+    provider.generateFn = async function* () {
+      turn++;
+      if (turn === 1) {
+        yield {
+          type: "tool_call",
+          call: { id: "call-write-ae", name: "write_file", arguments: { path: "created.txt", content: "hello" } }
+        };
+        yield {
+          type: "tool_call",
+          call: { id: "call-secret-ae", name: "write_file", arguments: { path: ".env", content: "SECRET=1" } }
+        };
+        yield {
+          type: "tool_call",
+          call: { id: "call-cmd-ae", name: "execute_command", arguments: { command: "node -v" } }
+        };
+        yield { type: "completed" };
+      } else {
+        yield { type: "text_delta", content: "Done." };
+        yield { type: "completed" };
+      }
+    };
+
+    const runtime = new AgentRuntime(provider, {
+      registry,
+      approvalResolver: new AutoDenyResolver()
+    });
+    const events: AgentEvent[] = [];
+    for await (const event of runtime.run({ message: "Edit and check", cwd: tmpDir, executionMode: "accept_edits" })) {
+      events.push(event);
+    }
+
+    const createdContent = await fs.readFile(path.join(tmpDir, "created.txt"), "utf-8");
+    expect(createdContent).toBe("hello");
+
+    const approvalEvents = events.filter((e) => e.type === "approval_required");
+    expect(approvalEvents).toHaveLength(1);
+    if (approvalEvents[0]?.type === "approval_required") {
+      expect(approvalEvents[0].request.toolName).toBe("execute_command");
+    }
+
+    const results = events.filter((e) => e.type === "tool_result");
+    const secretRes = results.find((e) => e.type === "tool_result" && e.callId === "call-secret-ae");
+    if (secretRes && secretRes.type === "tool_result") {
+      expect(secretRes.result.success).toBe(false);
+      expect(secretRes.result.error?.code).toBe("SECRET_FILE");
+    }
+  });
+
+  it("6. Auto mode auto-approves edits and commands but still requires approval for secret/private file reads", async () => {
+    await fs.writeFile(path.join(tmpDir, ".env"), "API_KEY=supersecret");
+
+    const provider = new MockPermissionModelProvider();
+    const registry = new DefaultToolRegistry();
+    registry.register(new ReadFileTool());
+    registry.register(new WriteFileTool());
+    registry.register(new MockWriteTool());
+
+    let turn = 0;
+    provider.generateFn = async function* () {
+      turn++;
+      if (turn === 1) {
+        yield {
+          type: "tool_call",
+          call: { id: "call-auto-write", name: "mock_write", arguments: { path: "ok.txt", content: "1" } }
+        };
+        yield {
+          type: "tool_call",
+          call: { id: "call-auto-secret", name: "read_file", arguments: { path: ".env" } }
+        };
+        yield { type: "completed" };
+      } else {
+        yield { type: "text_delta", content: "Finished." };
+        yield { type: "completed" };
+      }
+    };
+
+    const runtime = new AgentRuntime(provider, {
+      registry,
+      approvalResolver: new AutoDenyResolver()
+    });
+    const events: AgentEvent[] = [];
+    for await (const event of runtime.run({ message: "Work automatically", cwd: tmpDir, executionMode: "auto" })) {
+      events.push(event);
+    }
+
+    const approvalEvents = events.filter((e) => e.type === "approval_required");
+    expect(approvalEvents).toHaveLength(1);
+    if (approvalEvents[0]?.type === "approval_required") {
+      expect(approvalEvents[0].request.toolName).toBe("read_file");
+    }
+
+    const results = events.filter((e) => e.type === "tool_result");
+    const writeRes = results.find((e) => e.type === "tool_result" && e.callId === "call-auto-write");
+    const secretRes = results.find((e) => e.type === "tool_result" && e.callId === "call-auto-secret");
+    if (writeRes && writeRes.type === "tool_result") {
+      expect(writeRes.result.success).toBe(true);
+    }
+    if (secretRes && secretRes.type === "tool_result") {
+      expect(secretRes.result.success).toBe(false);
+      expect(secretRes.result.error?.code).toBe("PERMISSION_DENIED");
+    }
   });
 });

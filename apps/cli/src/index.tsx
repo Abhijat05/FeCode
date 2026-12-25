@@ -25,7 +25,9 @@ import {
   registerMcpServers,
   isMcpHttpServerConfig,
   type McpRegistrationResult,
-  type McpServerConfig
+  type McpServerConfig,
+  parseExecutionMode,
+  type ExecutionMode
 } from "@fecode/agent";
 import type { ProjectContext } from "@fecode/agent";
 import { App } from "./App.js";
@@ -140,6 +142,7 @@ Options:
   -v, --version       Display FeCode version
   -h, --help          Display this help message
   -r, --resume <id>   Resume a previous session or historical run by ID
+  --mode <mode>       Initial execution mode: plan, accept-edits, or auto (default: auto)
   --trust-mcp         Trust and connect workspace .fecode/mcp.json servers without prompt
   --preview-spinners  Preview all animated TUI activity indicators live
 
@@ -160,6 +163,7 @@ MCP Servers:
 
 Interactive Commands (inside TUI):
   /help               Show in-terminal command list
+  /mode [mode]        View or switch mode (plan, accept-edits, auto; or press Shift+Tab)
   /plan [id]          Display active plan or details for a run
   /replan             Trigger plan re-evaluation and adaptation
   /resume <id>        Prepare resume for historical run
@@ -221,6 +225,30 @@ Interactive Commands (inside TUI):
     process.exit(0);
   }
   let cwd = process.env.INIT_CWD || process.cwd();
+
+  // Parse --mode argument (defaults to auto)
+  let initialExecutionMode: ExecutionMode = "auto";
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--mode" && i + 1 < args.length) {
+      const parsed = parseExecutionMode(args[i + 1]);
+      if (!parsed) {
+        console.error(`✗ Invalid execution mode "${args[i + 1]}". Valid modes: plan, accept-edits, auto.`);
+        process.exit(1);
+      }
+      initialExecutionMode = parsed;
+      break;
+    } else if (arg.startsWith("--mode=")) {
+      const rawMode = arg.slice("--mode=".length);
+      const parsed = parseExecutionMode(rawMode);
+      if (!parsed) {
+        console.error(`✗ Invalid execution mode "${rawMode}". Valid modes: plan, accept-edits, auto.`);
+        process.exit(1);
+      }
+      initialExecutionMode = parsed;
+      break;
+    }
+  }
 
   // Parse --resume / -r argument
   let resumeId: string | undefined;
@@ -439,6 +467,7 @@ Interactive Commands (inside TUI):
       projectContext,
       skillRegistry,
       activationPolicy,
+      executionMode: initialExecutionMode,
       sessionId: initialSessionData?.sessionId
     });
 
@@ -495,6 +524,7 @@ Interactive Commands (inside TUI):
       credentialStore={credentialStore}
       needsOnboarding={needsOnboarding}
       mcpStatus={mcpStatus}
+      initialExecutionMode={initialExecutionMode}
     />,
     { exitOnCtrlC: false }
   );

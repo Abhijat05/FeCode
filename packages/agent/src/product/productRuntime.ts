@@ -103,6 +103,7 @@ export class DefaultProductRuntime implements ProductRuntime {
         cwd: request.cwd,
         sessionId: request.sessionId || this.uiState.sessionId,
         provider: request.provider,
+        executionMode: request.executionMode,
         parentRunId: request.parentRunId
       });
 

@@ -9,8 +9,33 @@ import type {
 } from "./types.js";
 
 export class DefaultPermissionPolicy implements PermissionPolicy {
-  checkPermission(tool: Tool, _context: ToolContext): PermissionDecision {
+  checkPermission(tool: Tool, context: ToolContext): PermissionDecision {
     const category = tool.permissionCategory || "read";
+    const mode = context.executionMode;
+
+    if (mode === "plan") {
+      if (category === "read") {
+        return { type: "allowed" };
+      }
+      return {
+        type: "denied",
+        reason: `Plan mode is read-only: tool '${tool.name}' (${category}) is disabled. Switch to Accept Edits or Auto mode (Shift+Tab) to make changes.`
+      };
+    }
+
+    if (mode === "accept_edits") {
+      if (category === "read" || category === "write") {
+        return { type: "allowed" };
+      }
+      return {
+        type: "requires_approval",
+        reason: `Tool '${tool.name}' requires approval for ${category} permission.`
+      };
+    }
+
+    if (mode === "auto") {
+      return { type: "allowed" };
+    }
 
     if (category === "read") {
       return { type: "allowed" };

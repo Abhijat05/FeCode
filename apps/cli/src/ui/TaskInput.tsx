@@ -1,5 +1,6 @@
 import React from "react";
 import { Box, Text, useStdout } from "ink";
+import type { ExecutionMode } from "@fecode/agent";
 import { symbols } from "./symbols.js";
 import { createRule } from "./AppShell.js";
 import { EnhancedTextInput } from "./EnhancedTextInput.js";
@@ -18,6 +19,8 @@ export interface TaskInputProps {
   selectedSuggestion?: number;
   maxSuggestionsVisible?: number;
   columns?: number;
+  executionMode?: ExecutionMode;
+  showDefaultModeNotice?: boolean;
 }
 
 export const TaskInput: React.FC<TaskInputProps> = ({
@@ -31,11 +34,72 @@ export const TaskInput: React.FC<TaskInputProps> = ({
   suggestions,
   selectedSuggestion = 0,
   maxSuggestionsVisible,
-  columns: explicitColumns
+  columns: explicitColumns,
+  executionMode,
+  showDefaultModeNotice = false
 }) => {
   const { stdout } = useStdout();
   const cols = explicitColumns ?? stdout?.columns ?? 80;
   const separator = createRule(cols, 80, 2);
+
+  const renderModeStrip = () => {
+    if (!executionMode || (suggestions && suggestions.length > 0) || pendingQuery) {
+      return null;
+    }
+
+    const modeGlyph =
+      executionMode === "plan"
+        ? symbols.verifying
+        : executionMode === "accept_edits"
+          ? symbols.play
+          : symbols.dot;
+
+    const modeColor =
+      executionMode === "plan"
+        ? "cyan"
+        : executionMode === "accept_edits"
+          ? "yellow"
+          : "green";
+
+    const modeLabel =
+      cols < 55
+        ? executionMode === "plan"
+          ? "Plan"
+          : executionMode === "accept_edits"
+            ? "Accept Edits"
+            : "Auto"
+        : executionMode === "plan"
+          ? "Plan mode (read-only)"
+          : executionMode === "accept_edits"
+            ? "Accept Edits"
+            : showDefaultModeNotice
+              ? "Auto (default)"
+              : "Auto mode";
+
+    const hint =
+      cols < 55
+        ? ""
+        : showDefaultModeNotice && executionMode === "auto"
+          ? cols >= 75
+            ? " · shift+tab to switch · secrets ask approval"
+            : " · shift+tab to switch"
+          : cols >= 65
+            ? " · shift+tab to cycle"
+            : "";
+
+    return (
+      <Box marginLeft={2}>
+        <Text bold color={modeColor}>
+          {modeGlyph} {modeLabel}
+        </Text>
+        {hint ? (
+          <Text color="gray" dimColor>
+            {hint}
+          </Text>
+        ) : null}
+      </Box>
+    );
+  };
 
   const handleInputSubmit = (submittedValue: string) => {
     if (suggestions && suggestions.length > 0) {
@@ -92,6 +156,8 @@ export const TaskInput: React.FC<TaskInputProps> = ({
           />
         </Box>
       )}
+
+      {renderModeStrip()}
 
       {isDisabled && pendingQuery && (
         <Box marginTop={0}>
