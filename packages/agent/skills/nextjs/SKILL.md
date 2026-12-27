@@ -1,75 +1,103 @@
 ---
 name: nextjs
-description: Next.js App Router, Pages Router, Server/Client components, routing, and data fetching.
+description: Next.js App Router and Pages Router architecture, Next.js 14/15/16 caching and 'use cache', async request APIs, RSC boundaries, Server Actions, and Route Handlers.
 category: framework
-version: 2.1.0
+version: 2.2.0
 ---
 
 ## When to use
 
-- building Next.js pages or components
-- authoring Server/Client components
-- Next.js routing and data fetching
-- Next.js API routes
+- building or debugging Next.js pages, layouts, or Route Handlers
+- authoring Server Components or `'use client'` Client Components
+- configuring Next.js 14, 15, or 16 caching, `'use cache'`, or revalidation
+- implementing or securing Server Actions (`'use server'`)
+- updating `next.config.*` or fixing hydration and routing bugs
+
+## When not to use
+
+- generic React hooks, state, or component logic unrelated to Next.js (use `react`)
+- pure CSS or Tailwind layout styling unrelated to Next.js routing/RSC (use `tailwind` or `css`)
+- standalone backend APIs or database migrations outside Next.js
 
 ## Instructions
 
-### Project Detection & Existing Rules
-- **Inspect package.json**: Identify Next.js version (e.g. 13, 14, 15).
-- **Determine Router**: Check if the project uses App Router (`app/`) or Pages Router (`pages/`). **Never assume**. Do not force App Router patterns onto a Pages Router project.
-- **Follow existing patterns**: Follow existing routing, data fetching, and component conventions unless explicitly requested otherwise.
+- **Inspect `package.json` and layout first**: Check the installed Next.js major version (14 vs. 15 vs. 16), `next.config.*` (`cacheComponents`), and whether the project uses App Router (`app/` or `src/app/`) or Pages Router (`pages/` or `src/pages/`). Never mix Pages Router APIs (`getServerSideProps`, `next/head`, `next/router`) into App Router routes.
+- **Next.js 14 caching model**: `fetch` and `GET` Route Handlers cache by default (`force-cache`) unless opted out.
+- **Next.js 15 caching and async request model**: `fetch`, `GET` Route Handlers, and page segments in the Client Router Cache are uncached (`no-store`) by default; request APIs (`params`, `searchParams`, `cookies()`, `headers()`, `draftMode()`) are asynchronous and must be awaited.
+- **Next.js 16 Cache Components (`cacheComponents: true` in `next.config.ts`)**: Routes and data reads execute dynamically at request time by default; nothing caches unless inside an explicit `'use cache'` scope paired with `cacheLife()` and `cacheTag()`. Legacy route segment configs (`dynamic`, `fetchCache`, `revalidate`) are replaced—wrap request-time work using `connection()` inside `<Suspense>`.
+- **Server vs. Client Component boundaries**: React Server Components are the default. Push `'use client'` down to small interactive leaf components and serialize only the minimal fields rendered on the client—never pass full ORM records or server secrets across the RSC boundary.
 
-### Core Mental Model
-- Server vs Client execution: Understand where code runs (Server Components, Client Components, SSR, SSG).
-- Routing is filesystem-based.
-- Layouts wrap pages and preserve state across navigations.
-- Data fetching happens at the server when possible for performance.
+## Rules
 
-### Server / Client Boundary (App Router)
-- React Server Components are the default. They run only on the server, have access to backend resources, and send zero JS to the client.
-- Client Components (`'use client'`) are needed for browser APIs, client state (`useState`), event handlers (`onClick`), and client-only hooks (`useEffect`).
-- **Do not automatically add "use client"** everywhere. Keep Client Components as small as practical and push them down the tree to the leaf interactive elements.
-
-### Routing
-- **App Router**: Organise by folders (`app/dashboard/page.tsx`). Utilize `layout.tsx`, `loading.tsx`, `error.tsx`, and `not-found.tsx`.
-- **Pages Router**: Organise by files (`pages/dashboard.tsx`). Utilize `_app.tsx`, `_document.tsx`.
-- Respect dynamic segments and route structure conventions.
-
-### Data
-- Prefer server-side data loading.
-- Use client-side fetching (e.g., SWR, React Query, or `useEffect`) only where appropriate.
-- Manage loading and error states gracefully.
-- Understand caching considerations (e.g. `fetch` cache options in App Router).
-- Do not prescribe a single data library unless already established.
-
-### Metadata / Assets
-- Use the Next.js Metadata API for head tags and SEO (App Router) or `next/head` (Pages Router).
-- Optimize images using `next/image`.
-- Optimize fonts using `next/font`.
-- Handle static assets correctly from the `public/` folder.
-
-### Common Failure Modes
-- **Unnecessary client boundaries**: Wrapping an entire page in `'use client'` instead of just the interactive leaf nodes.
-- **Server/Client mismatch**: Hydration problems caused by rendering different content on the server vs client (e.g., using `window` directly in render).
-- **Incorrect data-fetching assumptions**: Mixing Pages Router data fetching (`getServerSideProps`) in App Router components.
-- **Caching surprises**: Next.js App Router aggressively caches `fetch`; beware of stale data.
-- **Route structure mistakes**: Placing components in the `pages/` directory instead of standard directories, causing accidental route creation (Pages Router).
+- **Eliminate request waterfalls**: Start independent server async operations before awaiting or combine them with `Promise.all()`, and stream slow subtrees behind `<Suspense fallback={...}>` instead of blocking the route shell.
+- **Authenticate every Server Action**: Treat `'use server'` functions like public API endpoints—verify session/authorization and validate all inputs with a schema (e.g., Zod) inside the action rather than trusting client-supplied IDs or hidden fields.
+- **Isolate request-scoped state**: Never store per-request user/auth data in module-level globals (leaks across concurrent requests); use `React.cache()` for per-request server deduplication.
+- **Keep request APIs outside `'use cache'`**: Never call `cookies()` or `headers()` inside `'use cache'` or `unstable_cache`; read them outside and pass primitive values as function arguments so they become part of the cache key.
+- **Guard browser APIs**: Never access `window`, `document`, or `localStorage` during render; move them into `useEffect` inside Client Components to prevent hydration mismatches.
+- **Metadata and assets**: Use App Router `metadata` / `generateMetadata` (or `next/head` in Pages Router), `next/image` with explicit dimensions or `fill` + `sizes`, `next/font`, and `after()` for non-blocking post-response logging.
 
 ## Anti-Patterns
 
-- **Using browser APIs in Server Components**
-  - *What*: Calling `window.localStorage` inside a Server Component.
-  - *Why*: Server Components run in Node.js/Edge, where `window` or `document` do not exist, causing crashes.
-  - *Instead*: Move the logic requiring browser APIs to a Client Component or use a `useEffect` inside a Client Component.
+- **Assuming `fetch` caches by default in Next.js 15/16**: Blindly adding `cache: "no-store"` or `export const dynamic = "force-dynamic"` everywhere breaks Next.js 16 Cache Components and causes unnecessary server work—check `package.json` and `next.config.*` first.
+- **Wrapping whole pages in `'use client'`**: Ships unnecessary JavaScript to the browser and blocks server-only resource access—extract only the interactive leaf.
+- **Unauthenticated Server Actions**: Omitting session/permission checks or schema validation inside `'use server'` functions exposes unguarded mutation endpoints.
+- **Browser APIs in Server Components or render**: Causes server `ReferenceError` crashes or React hydration mismatch warnings.
 
 ## Workflow
 
-### Debugging
-- Check if an error happens on the Server or Client.
-- Inspect network tabs for hydration errors.
-- Verify Next.js caching headers and tags if data is stale.
+1. Inspect `package.json` (Next.js version), `next.config.*` (`cacheComponents`), and `app/` vs. `pages/` directory structure before editing.
+2. Follow existing route, data-fetching, Server Action auth, and layout conventions in nearby files.
+3. Run project typecheck (`npx tsc --noEmit`) and production build (`npm run build` or `pnpm build`) to catch Server/Client import leaks and prerender errors hidden in dev mode, plus relevant project tests.
 
-### Verification
-- Inspect the actual Next.js version.
-- Typecheck the codebase (`tsc --noEmit`).
-- Run project build and tests.
+## Examples
+
+### Next.js 15+ Async Params and Streaming Suspense
+
+```tsx
+import { Suspense } from "react";
+
+export default async function ProjectPage({
+  params
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  return (
+    <main>
+      <h1>Project {id}</h1>
+      <Suspense fallback={<p>Loading activity...</p>}>
+        <ActivityFeed projectId={id} />
+      </Suspense>
+    </main>
+  );
+}
+```
+
+### Next.js 16 Explicit 'use cache' Scope
+
+```ts
+import { cacheLife, cacheTag } from "next/cache";
+
+export async function getCatalogSummary(orgId: string) {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(`catalog-${orgId}`);
+  return loadCatalogFromDb(orgId);
+}
+```
+
+### Authenticated Server Action
+
+```ts
+"use server";
+import { z } from "zod";
+
+const UpdateTitleSchema = z.object({ id: z.string().min(1), title: z.string().min(1).max(120) });
+
+export async function updateTitleAction(rawInput: unknown) {
+  const session = await getAuthenticatedSession();
+  if (!session) throw new Error("Unauthorized");
+  const input = UpdateTitleSchema.parse(rawInput);
+  return updateOwnedItem(session.userId, input.id, input.title);
+}
+```

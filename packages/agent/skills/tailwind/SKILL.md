@@ -1,74 +1,70 @@
 ---
 name: tailwind
-description: Tailwind CSS utility composition, responsive behavior, design tokens, and state variants.
+description: Tailwind CSS v3 and v4 utility styling, CSS-first @theme tokens, @custom-variant dark mode, v4 utility renames, responsive spacing, and interactive state modifiers.
 category: styling
-version: 2.1.0
+version: 2.2.0
 ---
 
 ## When to use
 
-- styling components with Tailwind CSS
-- building responsive layouts with utility classes
+- styling UI components with Tailwind CSS utility classes
+- fixing Tailwind spacing, responsive breakpoints, or state variants
+- configuring Tailwind CSS v4 `@import "tailwindcss"`, `@theme` tokens, or `@custom-variant dark`
+- migrating or maintaining Tailwind v3 `tailwind.config.*` projects
+
+## When not to use
+
+- projects that do not use Tailwind CSS (use `css` for plain CSS, CSS Modules, or Sass)
+- component state, routing, or backend logic unrelated to Tailwind styling
 
 ## Instructions
 
-### Project Detection & Existing Rules
-- **Inspect package.json & Configuration**: Check Tailwind version, `tailwind.config.js`, CSS entrypoints, and existing utility conventions.
-- **Design Tokens**: Identify existing design tokens (custom colors, spacing, typography, radius, shadows). **Prefer existing project tokens.**
-- **Do not force Tailwind** onto projects that do not use Tailwind.
+- **Inspect `package.json` and styling configuration first**: Determine the Tailwind version (`^3.x` vs. `^4.x`), CSS entrypoints (`@import "tailwindcss";` vs. `@tailwind base;`), and any `tailwind.config.*` or `@theme` tokens before writing classes. Never introduce Tailwind into a non-Tailwind project or recreate a legacy JS config inside a CSS-first Tailwind v4 setup.
+- **Tailwind CSS v4 (CSS-first architecture)**: Uses `@import "tailwindcss";`, `@tailwindcss/vite` or `@tailwindcss/postcss`, automatic source scanning, and `@theme { --color-*: ...; }` blocks in CSS that compile directly into native CSS custom properties.
+- **Tailwind CSS v4 dark mode**: Class-based dark mode in v4 requires `@custom-variant dark (&:where(.dark, .dark *));` in CSS rather than `darkMode: "class"` in JS; always match the project's existing dark-mode setup.
+- **Tailwind CSS v4 renamed utilities**: Account for v4 scale and utility renames—`shadow-sm` → `shadow-xs`, `shadow` → `shadow-sm`, `rounded-sm` → `rounded-xs`, `blur-sm` → `blur-xs`, `ring` → `ring-3`, `bg-gradient-to-*` → `bg-linear-to-*`, `outline-none` → `outline-hidden` (because v4 `outline-none` literally sets `outline-style: none`), and trailing `!` modifier (`flex!` instead of `!flex`).
+- **Tailwind CSS v3 projects**: Read `tailwind.config.js` / `tailwind.config.ts` for custom tokens and dark-mode strategy (`class` vs. `media`), and keep v3 utility names (`bg-gradient-to-*`, `outline-none`, `shadow-sm`) when the project is on v3.
 
-### Design Tokens
-- Do not introduce arbitrary values (`[#ff0000]`) when existing project tokens or standard scales can be used.
+## Rules
 
-### Composition
-- Group utilities logically (e.g., layout first, then spacing, typography, visual).
-- Build reusable component patterns cleanly.
-- Keep class strings understandable.
-- Avoid duplicated utility combinations by extracting heavily repeated patterns into component abstractions (use React/Vue/Svelte components, avoid `@apply` unless it is a strong project convention).
-
-### Responsive
-- Use responsive variants (`sm:`, `md:`, `lg:`) for fluid viewport adaptations.
-- Understand mobile-first behavior (unprefixed is mobile).
-- **Do not simply add every breakpoint.** Design for fluidity.
-- Follow `responsive-design` guidance for viewport behavior.
-
-### State
-- Use interactive state modifiers (`hover:`, `focus:`, `focus-visible:`, `active:`, `disabled:`).
-- Use `group` and `peer` for complex relational state styling.
-
-### Dark Mode
-- Respect the project's existing dark-mode strategy (e.g., `class` strategy vs `media`).
-- Do not introduce a new strategy. Use `dark:` variants appropriately.
-
-### Arbitrary Values
-- Arbitrary values are justified for highly specific, one-off cases (e.g., a specific background image position or precise translation).
-- Prefer project tokens or standard scales when appropriate.
-- Do NOT make arbitrary values categorically forbidden, but use them sparingly.
-
-### Component Boundaries
-- Do not create component abstractions solely because a class list is long.
-- Balance readability, reuse, and project conventions.
-
-### Common Failure Modes
-- **Contradictory utilities**: Applying both `p-4` and `p-6` to the same element, causing specificity surprises.
-- **Excessive arbitrary values**: Flooding the codebase with `[14px]` instead of using `text-sm`.
-- **Duplicated classes**: Repeating the exact same long string of classes across multiple sibling elements instead of mapping over data or extracting a component.
-- **Breakpoint proliferation**: Hardcoding too many breakpoint overrides instead of trusting flexible layouts like Flexbox or Grid.
-- **Ignoring existing tokens**: Hardcoding hex codes instead of using the theme configuration.
-- **Inconsistent responsive behavior**: Forgetting to scale typography along with layout at different viewports.
+- **Prefer existing project tokens**: Use `@theme` variables or configured theme scales rather than arbitrary bracket values (`bg-[#...]`, `text-[14px]`); reserve arbitrary values strictly for genuine one-offs.
+- **Avoid `@apply` sprawl**: Extract repeated multi-utility patterns into framework components (React/Vue/Svelte) rather than `@apply` classes unless the project already standardizes on `@apply`.
+- **Keep static class strings scannable**: Never build utility names with dynamic template interpolation (`bg-${color}-500`); map variants to complete static class strings so Tailwind's compiler includes them.
+- **Design fluidly with complete states**: Apply mobile-first layout utilities, add breakpoints only where layout breaks, and define `hover:`, `focus-visible:`, `active:`, and `disabled:` states cleanly using `group` / `peer` when needed.
 
 ## Anti-Patterns
 
-- **Arbitrary Values over Scale Tokens**
-  - *What*: Writing `w-[64px]` instead of `w-16`.
-  - *Why*: It breaks design consistency and bloats the generated CSS.
-  - *Instead*: Use the standard tailwind scale.
-- **Heavy use of @apply**
-  - *What*: Putting `@apply text-sm font-bold text-red-500` inside CSS files frequently.
-  - *Why*: It defeats the purpose of utility-first CSS and creates hidden specificity issues.
-  - *Instead*: Extract the HTML into a reusable framework component (React/Vue/Svelte).
+- **Dynamic class string interpolation**: `\`text-${variant}-600\`` breaks static utility detection in both v3 and v4—use an explicit variant map of full static class names.
+- **Applying v3 config mental models to v4**: Looking for `tailwind.config.js` or emitting `bg-gradient-to-r` / `outline-none` in a v4 codebase without matching the project's CSS `@theme` setup.
+- **Arbitrary value sprawl**: Flooding components with `w-[64px]` or hardcoded hex colors instead of `w-16` and project design tokens.
+- **Contradictory utilities**: Stacking conflicting utilities like `p-4 p-6` on the same element.
 
 ## Workflow
 
-### Verification
-- Use project linting, build, typecheck, and test scripts to verify the styling does not break UI components.
+1. Inspect `package.json`, main CSS entrypoints, and `tailwind.config.*` (if present) to identify Tailwind version, dark-mode setup, and theme tokens.
+2. Style components using existing tokens, responsive utilities, and complete interactive state variants.
+3. Run project lint, typecheck, and build scripts to verify CSS compilation and zero broken classes.
+
+## Examples
+
+### Tailwind v4 CSS-First Entry & Dark Variant
+
+```css
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-brand: oklch(0.58 0.19 255);
+  --radius-card: 0.5rem;
+}
+```
+
+### Static Variant Map (Safe for Utility Scanning)
+
+```tsx
+const TONE_CLASSES: Record<"info" | "danger", string> = {
+  info: "bg-sky-50 text-sky-900 border-sky-200",
+  danger: "bg-red-50 text-red-900 border-red-200"
+};
+```

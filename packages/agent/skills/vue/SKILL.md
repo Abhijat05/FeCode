@@ -1,72 +1,68 @@
 ---
 name: vue
-description: Vue 3 Composition API, Options API, single-file components, and reactivity patterns.
+description: Vue 3 and 3.5+ <script setup> Composition API, Reactive Props Destructure, ref vs reactive reactivity safety, defineModel, composables, and Options API patterns.
 category: framework
-version: 2.1.0
+version: 2.2.0
 ---
 
 ## When to use
 
-- authoring Vue components
-- using Vue Composition API or Options API
-- handling Vue reactive state
+- authoring or debugging `.vue` Single File Components (SFCs)
+- working with Vue 3 `<script setup>`, Vue 3.5+ Reactive Props Destructure, or Options API
+- extracting `use*` composables or debugging lost reactivity (`ref`, `reactive`, `toRefs`, `computed`, `watch`)
+
+## When not to use
+
+- React, Svelte, or standalone CSS tasks unrelated to Vue components
+- backend API work unrelated to Vue or Nuxt
 
 ## Instructions
 
-### Project Detection & Existing Rules
-- **Inspect package.json**: Identify Vue version (e.g., Vue 2 vs Vue 3).
-- **API Style**: Check if the existing project uses Composition API (`<script setup>`) or Options API (`export default { data() ... }`).
-- **Follow existing patterns**: Do not force Composition API if the existing project uses Options API, unless the user explicitly requests migration.
+- **Inspect `package.json` and nearby `.vue` files first**: Check the Vue version (`2.x` vs. `3.x` vs. `3.5+`), whether Nuxt is used, and whether the codebase uses Composition API (`<script setup>`) or Options API (`export default { ... }`). Never switch a file's API style unless migration is requested.
+- **Vue 3.5+ Reactive Props Destructure**: When `package.json` uses Vue `>= 3.5`, destructure `defineProps` directly with native JavaScript defaults (`const { title, count = 0 } = defineProps<Props>()`) instead of `withDefaults()`. Use factory functions for object/array defaults (`items = () => []`), and pass destructured props to `watch` or composables as getters (`() => count`).
+- **`ref` vs. `reactive` and `defineModel`**: Prefer `ref()` for primitives and replaceable objects so variable destructuring or reassignment cannot silently break reactivity. Use `defineModel()` (Vue 3.4+) for two-way `v-model` bindings in modern Vue 3 components.
+- **Computed vs. watchers**: Derive reactive values with `computed()`; reserve `watch()` and `watchEffect()` strictly for async/external side effects with cleanup (`onWatcherCleanup` in 3.5+ or `onCleanup`).
 
-### Core Mental Model
-- **Components**: Encapsulated UI units.
-- **Props**: Immutable inputs from parents.
-- **Emits**: Custom events emitted to parents.
-- **Reactive State**: Mutable UI state driving the template.
-- **Computed Values**: Derived reactive state.
-- **Watchers**: Side effects triggered by reactive state changes.
+## Rules
 
-### Reactivity
-- Distinguish between **reactive state**, **computed values**, and **watchers**.
-- Prefer computed values (`computed()`) for derived state.
-- Use watchers (`watch()`, `watchEffect()`) for side effects rather than ordinary derivation.
-
-### Composition
-- Use Vue Single File Components (.vue).
-- Extract reusable logic into composables (when using Composition API).
-- Maintain clear component boundaries; break down large templates into smaller components.
-- Use slots for flexible component composition and content distribution.
-- Use provide/inject for deep dependency injection when appropriate.
-
-### Forms
-- Use `v-model` for two-way data binding on form inputs.
-- Handle validation, loading/error states, and controlled data flow cleanly.
-
-### Common Failure Modes
-- **Unnecessary watchers**: Using watchers to update state when a computed property would suffice.
-- **Mutating props incorrectly**: Attempting to mutate props directly, which violates one-way data flow.
-- **Duplicated derived state**: Initializing state with a prop value instead of computing it dynamically.
-- **Incorrect reactive references**: Forgetting `.value` when accessing refs in the script section (Composition API).
-- **Overly large components**: Failing to break down monolithic Vue files.
+- **Never mutate props directly**: Emit typed events via `defineEmits` or use `defineModel()` for controlled parent updates.
+- **Preserve reactivity across destructuring**: Never destructure a `reactive()` object directly (`const { count } = state`) without `toRefs(state)`, and wrap destructured props in `() => prop` when passing them to `watch()` or composables expecting reactive sources.
+- **Keep SFCs focused**: Extract reusable stateful logic into composables (`composables/use*.ts`) and split oversized templates into smaller components with clear slot boundaries.
 
 ## Anti-Patterns
 
-- **Mutating props directly**
-  - *What*: Directly editing a prop passed from a parent component.
-  - *Why*: It creates unpredictable data flow and Vue will emit warnings.
-  - *Instead*: Emit an event to the parent to update the data, or use a writable computed property.
-- **Using watchers for derived state**
-  - *What*: Putting logic in a `watch` block to calculate a value from other state.
-  - *Why*: It's imperative, harder to track, and often leads to out-of-sync state.
-  - *Instead*: Use `computed()` to declaratively derive state.
+- **Destructuring `reactive()` or watching raw destructured props**: `watch(count, ...)` on a destructured prop stops tracking updates—pass `() => count` instead.
+- **Redundant `withDefaults()` in Vue 3.5+**: Use Reactive Props Destructure defaults (`const { count = 0 } = defineProps<Props>()`) on Vue 3.5+.
+- **Using `watch()` for derived state**: Imperative updates drift out of sync—use `computed()`.
+- **Mutating props directly**: Violates one-way data flow and triggers Vue runtime warnings.
 
 ## Workflow
 
-### Debugging
-- Use Vue DevTools to inspect component state, props, and emitted events.
-- Check if reactivity is lost by inspecting object destructuring (use `toRefs` if necessary).
+1. Inspect `package.json` (`vue` version, `nuxt`, `vue-tsc`) and nearby `.vue` components before writing code.
+2. Implement changes matching the project's `<script setup>` or Options API conventions and reactivity boundaries.
+3. Run project typecheck (`npx vue-tsc --noEmit` if configured), lint, build, and test scripts.
 
-### Verification
-- Run project linting.
-- Run project tests.
-- Build the project using the existing scripts.
+## Examples
+
+### Vue 3.5+ Reactive Props Destructure and Watch Getter
+
+```vue
+<script setup lang="ts">
+import { computed, watch } from "vue";
+
+const { title, count = 0 } = defineProps<{
+  title: string;
+  count?: number;
+}>();
+
+const modelValue = defineModel<string>({ default: "" });
+const doubled = computed(() => count * 2);
+
+watch(
+  () => count,
+  (next) => {
+    console.debug("Count changed:", next);
+  }
+);
+</script>
+```

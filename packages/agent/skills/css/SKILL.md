@@ -1,90 +1,84 @@
 ---
 name: css
-description: Cascading Style Sheets architecture, layout, specificty, and modern responsive mechanics.
+description: Modern CSS architecture, cascade layers, specificity control, container queries, logical properties, fluid sizing, and modern color functions.
 category: styling
-version: 2.1.0
+version: 2.2.0
 ---
 
 ## When to use
 
-- writing CSS
-- modifying layouts
-- resolving visual defects
+- writing or refactoring plain CSS, CSS Modules, or Sass/Less stylesheets
+- structuring cascade layers (`@layer`), typed custom properties (`@property`), or container queries
+- resolving specificity conflicts, stacking context (`z-index`) bugs, or `position: sticky` clipping
+- adopting logical properties, `clamp()`, `oklch()`, `color-mix()`, or `light-dark()`
+
+## When not to use
+
+- projects using Tailwind CSS utility classes (use `tailwind`)
+- multi-viewport breakpoint and overflow layout planning unrelated to CSS mechanics (use `responsive-design`)
 
 ## Instructions
 
-### Project Detection & Existing Rules
-- **Inspect package.json & Stylesheets**: Determine if the project uses plain CSS, CSS Modules, Sass/Less, or utility frameworks (e.g. Tailwind).
-- **Follow existing patterns**: Do not introduce a styling architecture that the project does not use (like dropping in Tailwind classes into a CSS Modules project).
-- **Respect naming conventions**: Use existing class naming conventions (e.g. BEM).
-
-### Core Mental Model
-- **Cascade & Inheritance**: Rules apply based on cascade origin, specificity, and source order. Properties like color and font inherit, while layout properties do not.
-- **Specificity**: Browsers calculate selector weight. Inline > ID > Class/Attribute/Pseudo-class > Element/Pseudo-element.
-- **Source Order**: Later rules win when specificity is equal.
-- **Box Model**: Elements have content, padding, border, and margin. Use `box-sizing: border-box`.
-- **Containing Blocks**: Absolute positioning is relative to the nearest positioned ancestor.
-- **Layout vs Decoration**: Separate properties that affect document flow (flex, grid, width) from decorative properties (color, background).
+- **Inspect `package.json` and existing stylesheets first**: Confirm whether the project uses plain CSS, CSS Modules (`.module.css`), Sass/Less, PostCSS, or Tailwind, and follow its naming convention (e.g., BEM, module classes). Never drop Tailwind classes into a CSS Modules or plain CSS project.
+- **Structure the cascade with `@layer`**: Use `@layer reset, base, components, utilities;` to control cross-file precedence cleanly instead of escalating selector specificity or `!important`.
+- **Typed custom properties (`@property`)**: Register custom properties with explicit `syntax`, `inherits`, and `initial-value` when animating colors, angles, or numeric tokens.
+- **Container-driven & fluid sizing**: Use `container-type: inline-size` with `@container` queries for reusable component adaptation, `clamp(min, preferred, max)` for fluid scales, and `min-width: 0` on flex/grid children that contain truncating or scrollable content.
+- **Modern color functions**: Prefer `oklch()` for perceptually uniform palettes, `color-mix(in oklch, ...)` for hover/muted derivations, and `light-dark()` with `color-scheme: light dark` when existing project styles/browserslist permit.
 
 ## Rules
 
-### Layout
-Before using `position: absolute`:
-- Ask whether normal document flow, flexbox, or CSS grid solves the layout more robustly.
-
-### Flexbox vs Grid
-- **Flexbox**: Use for 1-dimensional layouts (a row or a column) where content dictates the size.
-- **Grid**: Use for 2-dimensional layouts where the structural grid dictates the layout.
-
-### Fixed vs Fluid
-- Prefer fluid constraints (`%`, `vw`, `vh`, `fr`) when content and viewport can vary.
-- Avoid rigid fixed widths (`width: 500px`) that will break on mobile devices.
-
-### z-index
-Before increasing `z-index`:
-- Inspect stacking contexts. A high `z-index` inside a lower stacking context will not overlay elements in a higher stacking context.
-- Do not solve every layering problem by setting a huge `z-index` (e.g. `z-index: 9999`).
-
-### Specificity
-Before adding `!important`:
-- Determine which selector or cascade rule is causing the conflict.
-- Avoid specificity escalation by refactoring the selector to match the target's specificity organically.
-
-### Responsive CSS
-- Prefer content-driven breakpoints over excessive device-specific media queries.
-
-### Modern CSS
-- Use custom properties (CSS variables), `clamp()`, `min()`, `max()`, container queries, logical properties, and modern color functions where appropriate.
-- **Browser Support**: Do not force modern features when the project's browser support does not allow them. Check existing CSS files for compatibility clues.
+- **Use logical properties**: Prefer `inline-size`, `max-inline-size`, `margin-inline`, `padding-block`, and `inset-inline` over physical left/right/width rules in new stylesheets to support RTL layouts cleanly.
+- **Isolate stacking contexts instead of inflating `z-index`**: Check which ancestor creates a stacking context (`transform`, `opacity < 1`, `filter`, `isolation: isolate`, positioned `z-index`), and put `isolation: isolate` on component roots rather than setting `z-index: 99999`.
+- **Keep selectors flat**: Avoid deep descendant chains (`.card .body .title span`) and `!important`; match existing selector flat specificity or resolve precedence via `@layer`.
+- **Respect browser baseline**: Check `browserslist` and existing CSS files before introducing newer CSS features such as `@scope` or CSS anchor positioning.
 
 ## Anti-Patterns
 
-- **!important everywhere**
-  - *What*: Slapping `!important` on properties that don't apply or just to win a specificity war.
-  - *Why*: It breaks the cascade and makes future maintenance a nightmare of specificity wars.
-  - *Instead*: Find the conflicting rule and match or slightly exceed its specificity organically.
-- **Arbitrary z-index escalation**
-  - *What*: Using `z-index: 99999`.
-  - *Why*: It leads to unpredictable layering and arms races between components.
-  - *Instead*: Manage stacking contexts carefully and use a sensible, planned z-index scale.
-- **Fixed widths for fluid content**
-  - *What*: Setting `width: 800px` on a container.
-  - *Why*: It causes horizontal scrolling or cropping on narrow viewports.
-  - *Instead*: Use `max-width: 800px; width: 100%`.
-- **Deeply nested selectors**
-  - *What*: Writing `.card .body .title span { ... }`.
-  - *Why*: It inflates specificity, making it very hard to override styles later.
-  - *Instead*: Use flatter selector structures (e.g., BEM `.card__title`).
+- **`!important` and selector escalation**: Breaks cascade predictability and forces future overrides into specificity wars.
+- **Arbitrary `z-index: 99999`**: Fails whenever an element sits inside a lower parent stacking context; fix the stacking context or use `isolation: isolate`.
+- **Fixed widths on fluid containers**: Writing `width: 720px` causes horizontal overflow on mobile—use `inline-size: min(100%, 720px)` or `max-inline-size`.
+- **`overflow: hidden` breaking sticky elements**: Setting `overflow: hidden` on an ancestor disables `position: sticky`—use `overflow: clip` when you only need visual clipping.
 
 ## Workflow
 
-### Debugging
-- Inspect computed styles in the browser (if available) to see which rules are winning.
-- Check the box model (padding, border, margin) to understand element sizing.
-- Inspect layout dimensions, parent constraints, and overflow settings.
-- Verify stacking contexts when diagnosing z-index issues.
-- Do not claim browser inspection is available unless a browser tool is actively being used.
+1. Inspect `package.json` and nearby stylesheets to verify the styling system, naming convention, and browser baseline.
+2. Check stacking contexts, flex/grid `min-width: 0`, and cascade layers before adding new CSS rules.
+3. Run project CSS linting (e.g., Stylelint), build, and layout verification checks.
 
-### Verification
-- Ensure the layout responds correctly across narrow and wide simulated viewports.
-- Run project CSS linting (e.g. Stylelint) and build steps to verify syntax.
+## Examples
+
+### Cascade Layers and Modern Color Tokens
+
+```css
+@layer base, components;
+
+@layer components {
+  .btn-primary {
+    background-color: var(--color-accent);
+    border-radius: 0.5rem;
+    padding-block: 0.5rem;
+    padding-inline: 1rem;
+  }
+
+  .btn-primary:hover {
+    background-color: color-mix(in oklch, var(--color-accent) 85%, black);
+  }
+}
+```
+
+### Isolated Component with Container Query
+
+```css
+.panel-shell {
+  container-type: inline-size;
+  isolation: isolate;
+}
+
+@container (min-width: 420px) {
+  .panel-shell__grid {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 1rem;
+  }
+}
+```
