@@ -1,89 +1,68 @@
 ---
 name: frontend-performance
-description: Performance optimization, bottleneck diagnosis, and core web vitals.
+description: Impact-ordered frontend performance optimization and bottleneck diagnosis targeting Core Web Vitals (LCP, INP, CLS), request waterfalls, bundle splitting, hydration, and main-thread rendering.
 category: frontend
-version: 2.1.0
+version: 2.2.0
 ---
 
 ## When to use
 
-- diagnosing slow performance
-- optimizing loading times
-- fixing jank or slow interactions
+- diagnosing slow page loads, sluggish interactions, or high Core Web Vitals (LCP, INP, CLS)
+- optimizing JavaScript bundle size, code splitting, or barrel-file imports
+- eliminating sequential data/request waterfalls
+- fixing scroll/input jank, layout shifts, or main-thread long tasks
+
+## When not to use
+
+- correctness bugs unrelated to latency, bundle size, or frame rate (use `frontend-debugging`)
+- general component refactoring when no performance bottleneck exists
 
 ## Instructions
 
-### Project Detection & Existing Rules
-- **Inspect first**: Check `package.json`, build configuration, and existing performance tooling (like Lighthouse CI or bundle analyzers).
-- **Respect existing architecture**: Do not introduce new dependencies or rewrite build tools unless required.
-
-### Core Mental Model
-- Performance is about user-visible outcomes such as loading, responsiveness, interaction latency, rendering, network, and memory.
-- Optimization follows: MEASURE → IDENTIFY → CHANGE → VERIFY.
-- Do not optimize hypothetical problems.
+- **Inspect project `package.json` and build tooling first**: Check existing bundle analyzers, Vite/Next/Webpack build output, Lighthouse configs, and runtime setup before proposing changes; never add dependencies or rewrite build tools unasked.
+- **Core Web Vitals targets**: Optimize toward user-centric thresholds—**LCP `<= 2.5s`** (hero asset/server response), **INP `<= 200ms`** (event handler & main-thread responsiveness), and **CLS `<= 0.1`** (explicit media/slot dimensions and stable layout).
+- **CRITICAL — Eliminate request waterfalls & excess bundle JS first**: Parallelize independent fetches (`Promise.all`), lift fetches above child waterfalls, replace barrel-file re-export imports with direct submodule imports where tree-shaking misses, code-split heavy off-screen routes/editors (`lazy` / `dynamic`), and audit large client dependencies.
+- **HIGH — Optimize LCP assets, fonts, and server payloads**: Eagerly load above-the-fold hero images (`fetchpriority="high"` when appropriate, modern WebP/AVIF, explicit `width`/`height` + `sizes` to prevent CLS), never lazy-load the LCP hero image, subset web fonts with `font-display: swap`, and minimize serialized RSC/SSR JSON payloads.
+- **MEDIUM — Reduce main-thread blocking and DOM churn**: Virtualize large lists/tables (avoid rendering thousands of DOM nodes), avoid synchronous layout thrashing (batch DOM reads before writes), debounce/throttle high-frequency scroll/resize work, and defer non-critical third-party scripts.
 
 ## Rules
 
-### Diagnosis & Optimization Process
-Before optimizing:
-1. Identify the symptom.
-2. Measure or inspect evidence.
-3. Locate the bottleneck.
-4. Make the smallest meaningful change.
-5. Verify the improvement.
-
-### Loading Performance
-- **Bundle Size**: Monitor the impact of new dependencies.
-- **Code Splitting**: Split code by route or large feature to reduce initial payload.
-- **Lazy Loading**: Use lazy loading for offscreen or low-priority components. Do not blindly lazy-load above-the-fold content.
-- **Caching**: Ensure static assets are cacheable.
-
-### Runtime Performance
-- **Unnecessary Work**: Avoid running expensive calculations on every render.
-- **Large Lists**: Use virtualization or pagination for massive lists.
-- **Layout Thrashing**: Avoid interleaving DOM reads and writes in the same synchronous frame.
-- **Event Handlers**: Debounce or throttle high-frequency events (like scroll or resize).
-
-### Images
-- Specify dimensions (`width` and `height`) to prevent layout shifts.
-- Use responsive images (`srcset`, `sizes`).
-- Use modern formats (`WebP`, `AVIF`) where appropriate.
-- Lazy-load below-the-fold images (`loading="lazy"`).
-
-### Fonts
-- Limit the number of font files and weights.
-- Use `font-display: swap` for better perceived loading.
-- Subsetting fonts can drastically reduce file size.
-
-### JavaScript
-- Avoid unnecessary client-side JavaScript.
-- Audit large client-side libraries and prefer lighter alternatives when permitted.
-
-### Rendering
-- Prevent unnecessary rerenders (framework-neutral principle).
-- Minimize expensive DOM updates and long tasks that block the main thread.
-
-## Anti-Patterns
-
-- **Optimizing without measurement**
-  - *What*: Applying "performance hacks" blindly across the codebase.
-  - *Why*: It complicates the code without guaranteeing any actual user benefit, and often introduces bugs.
-  - *Instead*: Measure first, locate the bottleneck, then optimize.
-- **Lazy-loading everything**
-  - *What*: Lazy-loading above-the-fold hero images or the main routing shell.
-  - *Why*: It delays the loading of critical content, worsening the Largest Contentful Paint (LCP).
-  - *Instead*: Eagerly load critical assets and only lazy-load what is offscreen.
-- **Excessive memoization**
-  - *What*: Wrapping every single function in memoization hooks.
-  - *Why*: Memoization costs memory and execution time. If the function is cheap, the overhead of memoizing it is worse than recalculating it.
-  - *Instead*: Only memoize demonstrably expensive calculations or stable props passed to pure child components.
+- **Follow `MEASURE → IDENTIFY → CHANGE → VERIFY`**: Never apply speculative optimizations without profiling, network/bundle evidence, or build-size metrics.
+- **Avoid premature memoization**: Do not blanket components in `useMemo`/`useCallback`/`React.memo` unless profiling shows a costly subtree re-render; React Compiler handles routine memoization when enabled.
+- **Do not lazy-load above-the-fold content**: Only defer offscreen images (`loading="lazy"`) and secondary below-the-fold panels.
+- **Never fabricate benchmarks**: Report only observed build bundle sizes, test timings, or executed profiling/Lighthouse output.
 
 ## Workflow
 
-### Debugging
-- Check network tabs for excessive payload sizes or waterfall blocking.
-- Check profiling tools for long tasks or layout thrashing.
+1. Inspect `package.json`, bundler configuration, and build output to establish baseline bundle sizes and performance tooling.
+2. Identify the primary symptom and rank candidate bottlenecks by impact (Waterfalls → Bundle/Client JS → Server/LCP Assets → Main-thread/DOM work).
+3. Apply the smallest targeted optimization (parallelize I/O, split heavy chunks, size media, virtualize list).
+4. Verify improvements via actual build output, bundle diff, tests, or executed profiling/Lighthouse metrics.
 
-### Verification
-- Use actual project tooling when available (e.g., build output, bundle analysis, profiling, Lighthouse, browser performance tools).
-- **Never claim a performance improvement without evidence.** Verify via build sizes or test run metrics.
+## Anti-Patterns
+
+- **Optimizing without measurement**: Adding complexity or caches without proving where time or bytes are spent.
+- **Lazy-loading the LCP hero image or shell**: Delays initial paint and regresses LCP directly.
+- **Interleaved DOM reads and writes**: Reading `offsetHeight`/`getBoundingClientRect()` inside write loops triggers forced synchronous layout reflow.
+- **Barrel imports pulling entire icon/utility suites**: Importing `from "@/components"` or giant icon index files when direct paths keep bundles small.
+
+## Examples
+
+### Eliminating Sequential Fetch Waterfall
+
+Bad:
+```ts
+const user = await fetchUser(id);
+const projects = await fetchProjects(id);
+```
+
+Better:
+```ts
+const [user, projects] = await Promise.all([fetchUser(id), fetchProjects(id)]);
+```
+
+### Preventing CLS and Delay on Hero Media
+
+```tsx
+<img src="/hero.avif" width={1200} height={630} fetchPriority="high" alt="Dashboard overview" />
+```

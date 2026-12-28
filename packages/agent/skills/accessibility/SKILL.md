@@ -1,98 +1,78 @@
 ---
 name: accessibility
-description: Practical web accessibility implementation, ARIA semantics, keyboard navigation, and focus management.
+description: Web accessibility engineering covering native semantic HTML, ARIA widget contracts, keyboard navigation, focus management, form error associations, contrast, and reduced motion.
 category: accessibility
-version: 2.1.0
+version: 2.2.0
 ---
 
 ## When to use
 
-- building interactive components
-- fixing accessibility defects
-- writing semantic HTML
+- building or auditing interactive controls (dialogs, menus, tabs, disclosures, forms)
+- fixing keyboard navigation, tab order, focus visibility, or focus-trap bugs
+- writing semantic HTML landmarks and ARIA state attributes
+- verifying WCAG AA color contrast, form labels, or `prefers-reduced-motion`
+
+## When not to use
+
+- pure visual styling or aesthetic polish unrelated to usability/contrast (use `frontend-design`)
+- backend API or non-UI code
+- responsive column/grid reflow unrelated to keyboard/focus/target accessibility (use `responsive-design`)
 
 ## Instructions
 
-### Project Detection & Existing Rules
-- **Inspect package.json & Configuration**: Check if the project uses specific accessibility linters (`eslint-plugin-jsx-a11y`) or UI component libraries (like Radix or Headless UI) that handle accessibility primitives.
-- **Follow existing patterns**: Integrate with existing accessibility patterns in the project.
-
-### Core Mental Model
-- Accessibility means the interface remains usable across keyboard, screen readers, different input methods, visual abilities, cognitive contexts, and motion preferences.
-- It is not merely "use semantic HTML"—it is about communicating state, identity, and behavior to all users.
+- **Inspect project tooling first**: Check `package.json` and ESLint config for accessibility linters (`eslint-plugin-jsx-a11y`, `axe-core`, `@axe-core/playwright`) and accessible primitive libraries (Radix UI, React Aria, Headless UI) already used by the project, and reuse those primitives instead of hand-rolling complex widgets.
+- **Semantic HTML before ARIA**: Use native elements (`<button type="button">`, `<a href>`, `<nav>`, `<main>`, `<label>`) wherever possible—never recreate clickable `<div onClick>` controls or add redundant roles like `<button role="button">` or `<nav role="navigation">`.
+- **Buttons vs. links**: Use `<button>` for state changes, form actions, and toggles; use `<a href>` for navigation to routes or anchors.
+- **Keyboard and focus discipline**: Every interactive element must be reachable in logical DOM tab order (`tabindex="0"` only when building custom controls, never positive `tabindex`), activatable via `Enter`/`Space` (and `Escape`/arrow keys for composite widgets), and visibly styled on `:focus-visible`.
+- **Dynamic overlays and live status**: Trap focus inside open modal dialogs, close on `Escape`, and restore focus to the triggering element on close; announce async validation errors and status updates with `aria-live` (`role="alert"` / `role="status"`).
+- **Forms, color, and motion**: Associate every input with a visible `<label>` or `aria-label`, link errors via `aria-describedby` / `aria-invalid="true"`, meet WCAG AA contrast (`>= 4.5:1` normal text, `>= 3:1` large text and UI components), never convey status by color alone, and honor `prefers-reduced-motion`.
 
 ## Rules
 
-### Semantic HTML
-Before adding ARIA:
-- Ask whether native HTML already provides the correct semantics.
-- Prefer native elements (`<button>`, `<nav>`, `<main>`) over recreating them with `<div>` and ARIA roles.
-
-### Buttons vs Links
-- Use **buttons** (`<button>`) for actions that change state or trigger behavior on the page.
-- Use **links** (`<a>`) for navigation to new URLs or anchors.
-- Do not create clickable divs when a native element exists.
-
-### Keyboard
-- Every interactive feature must have an intentional keyboard interaction.
-- Check tab order (`tabindex="0"` for interactive elements only, avoid positive `tabindex`).
-- Check activation (Space/Enter).
-- Verify focus visibility.
-- Prevent keyboard traps.
-
-### Focus
-Before removing outlines or focus indicators:
-- Provide an equivalent, clearly visible focus state for keyboard users (`:focus-visible`).
-
-### Forms
-- Ensure inputs have associated labels (`<label for="...">` or `aria-labelledby`).
-- Associate error messaging with inputs using `aria-describedby` or `aria-errormessage`.
-- Provide useful validation messaging and indicate required state (`aria-required="true"` or `required` attribute).
-
-### ARIA
-- Use ARIA to communicate semantics that native HTML cannot express (e.g. `aria-expanded`, `aria-controls`).
-- **Do not add redundant ARIA** (e.g. `<button role="button">`).
-- **Do not use ARIA to repair incorrect markup** when simply changing to the correct native HTML tag solves the problem.
-
-### Dynamic UI
-- For dialogs, menus, popovers, and loading states: focus management must be intentional (e.g., trapping focus inside a modal, returning focus to the trigger on close).
-- Use live regions (`aria-live`) for dynamic validation errors or status updates.
-
-### Motion
-- Respect `prefers-reduced-motion` media queries for animations.
-- Do not make motion the only way information is communicated.
-
-### Color
-- Do not communicate meaning through color alone (e.g., use an icon or text alongside a red border for an error state).
-- Ensure sufficient color contrast.
-
-## Anti-Patterns
-
-- **Clickable divs**
-  - *What*: `<div onClick={handleClick}>Submit</div>`.
-  - *Why*: Divs are not focusable by default and do not respond to Enter/Space keys, making them inaccessible to keyboard/screen reader users.
-  - *Instead*: Use a `<button>`.
-- **Missing labels**
-  - *What*: `<input type="text" placeholder="Search" />` without a label.
-  - *Why*: Screen readers may not read the placeholder, leaving users blind to the input's purpose.
-  - *Instead*: Provide a visible `<label>` or `aria-label`.
-- **Invisible focus**
-  - *What*: `outline: none;` without providing a replacement `:focus` or `:focus-visible` style.
-  - *Why*: Keyboard users lose track of where they are on the page.
-  - *Instead*: Keep the default outline or provide a high-contrast custom focus ring.
-- **Unnecessary ARIA**
-  - *What*: Adding `role="navigation"` to a `<nav>` element.
-  - *Why*: It is redundant and adds noise for screen readers.
-  - *Instead*: Just use `<nav>`.
+- **Never remove focus outlines without a high-contrast replacement**: Removing `outline` on `:focus` without `:focus-visible` styling fails keyboard accessibility immediately.
+- **Never use ARIA to patch broken tag choice**: Replace `<div role="button">` with `<button>` instead of layering `tabindex` and key handlers unless a native tag is genuinely impossible.
+- **Check icon-only controls and images**: Every icon button must have an accessible name (`aria-label` or `sr-only` text), informative images need descriptive `alt`, and decorative icons/images use `aria-hidden="true"` / `alt=""`.
+- **Verify honestly**: Run existing project a11y lint/test tools (`eslint-plugin-jsx-a11y`, `axe`, Playwright `browser_snapshot` a11y tree / `browser_press_key` if connected); never claim automated accessibility checks passed unless actually executed.
 
 ## Workflow
 
-### Debugging
-- Determine if the issue is a missing semantic element, missing keyboard support, or incorrect ARIA state.
-- Inspect the Accessibility Tree in the browser (if available).
+1. Inspect `package.json` and existing components to see whether Radix/React Aria/Headless UI or a11y lint plugins are configured.
+2. Audit semantic tags, form labels/descriptions, keyboard operability, `:focus-visible` rings, modal focus restoration, contrast, and non-color state cues.
+3. Run project lint, accessibility tests, and keyboard walkthrough checks (or live browser accessibility snapshot checks when available).
 
-### Verification
-- Verify keyboard navigation manually or via tests.
-- Inspect semantic markup.
-- Run automated accessibility checks (`eslint-plugin-jsx-a11y`, `axe-core`) where available in the project.
-- Do not claim automated accessibility verification succeeded unless a real tool was executed.
+## Anti-Patterns
+
+- **Clickable `<div>` or `<span>`**: Unfocusable by keyboard and silent to `Enter`/`Space`—use `<button>`.
+- **Placeholder-only inputs**: Placeholders disappear on input and fail screen-reader/cognitive clarity—pair every input with `<label>` (or explicit `aria-label`).
+- **`outline: none` without `:focus-visible`**: Strands keyboard users with no active focus indicator.
+- **Color-only errors or status**: Adding only a red border without icon/text/`aria-invalid` excludes color-vision-deficient and screen-reader users.
+- **Modal focus leak**: Opening a dialog without moving focus inside or returning focus on close.
+
+## Examples
+
+### Accessible Form Field with Error Association
+
+```tsx
+<div>
+  <label htmlFor="email">Work email</label>
+  <input
+    id="email"
+    type="email"
+    aria-invalid={Boolean(error)}
+    aria-describedby={error ? "email-error" : undefined}
+  />
+  {error && (
+    <p id="email-error" role="alert">
+      {error}
+    </p>
+  )}
+</div>
+```
+
+### Icon-Only Action Button
+
+```tsx
+<button type="button" aria-label="Close settings dialog" onClick={onClose}>
+  <CloseIcon aria-hidden="true" />
+</button>
+```

@@ -1,87 +1,71 @@
 ---
 name: frontend-testing
-description: Frontend testing strategy, component tests, integration tests, and behavioral assertions.
+description: Frontend testing strategy and patterns for Vitest, Jest, React Testing Library, MSW, and Playwright E2E—covering resilient accessible locators, async assertions, mocking boundaries, and failure triage.
 category: testing
-version: 2.1.0
+version: 2.2.0
 ---
 
 ## When to use
 
-- writing frontend tests
-- fixing failing tests
-- implementing testing strategy
+- writing or updating unit, component, integration, or E2E frontend tests
+- choosing between Vitest/RTL and Playwright test coverage
+- mocking network requests cleanly or fixing flaky async UI tests
+- diagnosing and repairing failing frontend test suites
+
+## When not to use
+
+- live ad-hoc manual browser walkthroughs unrelated to writing test files
+- backend-only database tests with no frontend components or user flows
 
 ## Instructions
 
-### Project Detection & Existing Rules
-- **Inspect package.json & Configuration**: Check existing test scripts, testing libraries (Jest, Vitest, Cypress, Playwright, React Testing Library), and conventions.
-- **Follow existing patterns**: Do not introduce another testing framework when one already exists.
-
-### Core Mental Model
-- Tests should provide confidence about behavior.
-- Prefer testing what the user/system observes over testing internal implementation details.
+- **Inspect `package.json` and test setup first**: Identify existing test runners (Vitest, Jest, Playwright, Cypress), DOM test utilities (Testing Library), mocking helpers (MSW), and npm scripts before writing tests—never introduce a second test framework unless asked.
+- **Choose the right test layer**: Use **unit tests** for pure utilities/reducers/parsers; use **component integration tests** (Vitest/Jest + Testing Library + MSW at the network boundary) for UI state transitions, validation, loading/error/empty states, and accessibility behavior; reserve **E2E tests** (Playwright) for critical cross-page journeys, auth (`storageState`), routing, and real browser layout/hydration behavior.
+- **Resilient locator priority**: Query elements the way users find them—(1) `getByRole` (with `{ name: /.../i }`), (2) `getByLabelText` / `getByPlaceholderText`, (3) `getByText`, and only fall back to `getByTestId` when no semantic role/label exists; never select by fragile CSS utility classes or deep DOM nesting.
+- **Async UI and web-first assertions**: Never use fixed `sleep`/`setTimeout` waits or immediate sync assertions for async updates; use RTL `findBy*` / `waitFor` with `userEvent` (not raw `fireEvent` when user interaction matters) and Playwright auto-retrying web-first assertions (`await expect(locator).toBeVisible()`).
+- **Clean mocking boundaries**: Mock at the external boundary (HTTP via MSW or `vi.fn` service ports) instead of mocking child UI components; test real rendered component integration including error, loading, disabled, and retry paths.
 
 ## Rules
 
-### Testing Layers
-- **Unit Tests**: Good for pure functions, utilities, and complex logic isolation.
-- **Component Tests**: Good for verifying UI state, props, and user interaction.
-- **Integration/E2E Tests**: Good for verifying that the entire system coordinates correctly.
-- Do not insist every project needs every layer. Match the project's strategy.
-
-### What to Test
-Prioritize:
-- important user behavior (submitting a form, navigating)
-- business logic
-- regressions
-- edge cases, error states, and loading states
-
-### What Not to Test
-Avoid tests that only verify:
-- internal implementation details (e.g. checking if a specific internal variable is set to true)
-- trivial framework behavior (e.g. testing that a React component renders a div)
-- exact DOM structure without behavioral significance
-
-### Mocking
-Before mocking:
-- Ask whether the real dependency can safely be used (e.g., testing against the real DOM or an in-memory database).
-- Avoid excessive mocking that makes tests pass while hiding genuine integration bugs.
-
-### Async UI
-Test loading, success, error, retry, and empty states.
-- **Do not assert immediately** before asynchronous behavior completes. Use asynchronous finders (`findBy`, `waitFor`).
-
-### Forms
-Test valid submission, invalid input, validation errors, disabled/loading states, and submission failure.
-
-### Accessibility
-Where appropriate, include accessible queries (e.g., `getByRole`) and basic accessibility verification to implicitly test a11y alongside behavior.
-
-## Anti-Patterns
-
-- **Brittle selectors**
-  - *What*: Querying elements by CSS classes (e.g., `.btn-primary-wrapper > div`).
-  - *Why*: Any minor styling or DOM structure change breaks the test, even if the user behavior is intact.
-  - *Instead*: Query by accessible roles, labels, or explicit test IDs (`getByRole('button', { name: /submit/i })`).
-- **Testing implementation details**
-  - *What*: Asserting that a component called `setState(true)` internally.
-  - *Why*: Refactoring the component (e.g., to use `useReducer`) breaks the test even if the UI still works perfectly.
-  - *Instead*: Assert on the visible UI changes (e.g., expecting a loading spinner to appear).
-- **Excessive mocking**
-  - *What*: Mocking every child component in a tree.
-  - *Why*: The test passes, but the application might crash in production because the components don't actually integrate correctly.
-  - *Instead*: Use shallow rendering sparingly. Render the real components unless they trigger expensive or un-mockable side effects.
+- **Test observable behavior, not implementation internals**: Assert on visible text, roles, ARIA states (`aria-expanded`, `aria-invalid`), form submission payloads, and disabled/loading UI—never internal state variable names or private hook counts.
+- **Never weaken or skip failing assertions**: When a test fails, determine whether production code or test assumptions broke, fix the root cause, and never replace assertions with loose checks or `.skip` to make CI green.
+- **Isolate shared state across tests**: Reset mocks, fake timers, and Playwright `storageState` / contexts between tests so suites remain order-independent.
+- **Run targeted tests fast, then broader suite**: Run the specific test file via `execute_command` during iteration, then run the project's full test/typecheck verification before completing.
 
 ## Workflow
 
-### Debugging
-When a test fails:
-1. Understand the failure.
-2. Determine whether the application behavior or the test assumptions are wrong.
-3. Inspect relevant code and reproduce the failure.
-4. Make the smallest appropriate fix.
-5. Do not modify tests merely to make failures disappear.
+1. Inspect `package.json`, test configs (`vitest.config.*`, `playwright.config.*`), and neighboring `*.test.*` files for local helpers and conventions.
+2. Decide the narrowest effective layer (unit, RTL component + MSW, or Playwright E2E) covering happy path, validation/error, loading, and edge states.
+3. Author deterministic tests using accessible role/label locators and auto-retrying async assertions.
+4. Run the targeted test file, fix any root-cause issues without weakening assertions, and run the broader suite + typecheck.
 
-### Verification
-- Run targeted tests during iteration to get fast feedback.
-- Run the broader suite (the project's actual test command) before completion.
+## Anti-Patterns
+
+- **CSS selector / DOM hierarchy queries**: `container.querySelector('.btn > span')` breaks on minor markup/styling refactors—use `getByRole`.
+- **Hardcoded timeouts (`waitForTimeout(500)`)**: Slows suites and flakes on CI—use `findBy*`, `waitFor`, or Playwright web-first assertions.
+- **Mocking child components**: Lets tests pass while parent-child props and event integration fail in production.
+- **Silencing failures by editing assertions**: Masks real regressions.
+
+## Examples
+
+### Component Form Test with Testing Library (Accessible Locators & Async UI)
+
+```tsx
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+it("shows validation error and disables submit while saving", async () => {
+  const user = userEvent.setup();
+  render(<ProfileForm onSave={vi.fn()} />);
+
+  await user.click(screen.getByRole("button", { name: /save changes/i }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/name is required/i);
+});
+```
+
+### Playwright Web-First Assertion
+
+```ts
+await page.getByRole("button", { name: /create project/i }).click();
+await expect(page.getByRole("heading", { name: /project dashboard/i })).toBeVisible();
+```
