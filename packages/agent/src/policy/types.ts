@@ -5,6 +5,8 @@ export interface TaskRiskContext {
   cwd: string;
   affectedFiles: string[];
   operations: string[];
+  skillCapabilities?: string[];
+  skillScriptCommand?: string;
 }
 
 export interface TaskRiskAssessment {

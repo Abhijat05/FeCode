@@ -172,7 +172,7 @@ export class DefaultReplanManager implements ReplanManager {
         previousPlan.risks[0].level !== reassessedRisk.level
     );
 
-    // 3. Re-evaluate active skills
+    // 3. Re-evaluate active skills (retaining valid skills from prior run summary if recorded)
     let reassessedSkills: string[] = [];
     if (this.options.skillRegistry && this.options.activationPolicy) {
       const activation = this.options.activationPolicy.activate(
@@ -180,7 +180,15 @@ export class DefaultReplanManager implements ReplanManager {
         this.options.skillRegistry,
         this.options.projectContext
       );
-      reassessedSkills = activation.skills.map((s) => s.name);
+      const priorSkills =
+        previousPlan?.runId && this.options.diagnosticsManager
+          ? (this.options.diagnosticsManager.getRunSummary(previousPlan.runId)?.activeSkills || []).filter(
+              (name) => this.options.skillRegistry!.has(name)
+            )
+          : [];
+      reassessedSkills = Array.from(
+        new Set([...priorSkills, ...activation.skills.map((s) => s.name)])
+      );
     } else if (this.options.skillRegistry) {
       reassessedSkills = this.options.skillRegistry.list().map((s) => s.name);
     }

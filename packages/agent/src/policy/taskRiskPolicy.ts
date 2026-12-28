@@ -152,11 +152,59 @@ export class DefaultTaskRiskPolicy implements ExecutionPolicy {
           currentLevel = elevate("normal");
         } else if (lowerOp === "execute_command" || lowerOp === "exec") {
           currentLevel = elevate("normal");
-        } else if (READ_ONLY_OPERATIONS.has(lowerOp)) {
+        } else if (READ_ONLY_OPERATIONS.has(lowerOp) || lowerOp === "activate_skill") {
           // Read-only
         } else {
           currentLevel = elevate("normal");
         }
+      }
+    }
+
+    // 3b. Skill script & declared capability risk enforcement (never downgrades risk)
+    if (context.skillScriptCommand) {
+      const lowerScript = context.skillScriptCommand.toLowerCase();
+      currentLevel = elevate("normal", "Skill helper script execution");
+      if (
+        lowerScript.includes("rm -rf") ||
+        lowerScript.includes("del /f") ||
+        (lowerScript.includes("remove-item") && lowerScript.includes("-force")) ||
+        /\b(?:curl|wget)\b[^|]*\|\s*(?:sh|bash|zsh|pwsh|powershell)\b/.test(lowerScript) ||
+        /\bsudo\s+/.test(lowerScript)
+      ) {
+        currentLevel = elevate(
+          "critical",
+          "Skill script contains destructive or remote shell execution pattern"
+        );
+      } else if (
+        lowerScript.includes("--install") ||
+        lowerScript.includes("npm install") ||
+        lowerScript.includes("pnpm add") ||
+        lowerScript.includes("yarn add") ||
+        lowerScript.includes("--force")
+      ) {
+        currentLevel = elevate("elevated", "Skill script invokes package installation");
+      }
+    }
+    if (context.skillCapabilities && context.skillCapabilities.length > 0) {
+      const caps = new Set(context.skillCapabilities.map((c) => c.toLowerCase()));
+      const ops = new Set((context.operations || []).map((o) => o.toLowerCase()));
+      if ((caps.has("shell") || caps.has("execute_shell")) && ops.has("execute_command")) {
+        currentLevel = elevate("normal", "Skill-declared shell capability");
+      }
+      if (
+        (caps.has("install_packages") || caps.has("package_install")) &&
+        (ops.has("execute_command") || ops.has("write_file") || ops.has("edit_file"))
+      ) {
+        currentLevel = elevate("elevated", "Skill-declared package installation capability");
+      }
+      if (caps.has("destructive") || caps.has("sudo")) {
+        currentLevel = elevate("critical", "Skill-declared destructive/privileged capability");
+      }
+      if (
+        (caps.has("browser") || caps.has("browser_inspect")) &&
+        Array.from(ops).some((o) => o.startsWith("mcp__"))
+      ) {
+        currentLevel = elevate("normal", "Skill-declared browser capability");
       }
     }
 

@@ -8,7 +8,7 @@ import { RepositoryExplorationFormatter } from "../exploration/formatter.js";
 import type { CodeContextResult } from "../context/types.js";
 import { CodeContextFormatter } from "../context/formatter.js";
 import { DEFAULT_SYSTEM_PROMPT } from "../systemPrompt.js";
-import { SkillContextFormatter } from "./formatter.js";
+import { SkillContextFormatter, formatSkillCatalogBlock } from "./formatter.js";
 import { fenceUntrustedContent } from "../context/toolResultSanitizer.js";
 
 export interface ComposeSystemPromptOptions {
@@ -16,6 +16,9 @@ export interface ComposeSystemPromptOptions {
   policies?: AgentPolicy[];
   projectContext?: ProjectContext;
   activeSkills?: Skill[];
+  availableSkills?: Skill[];
+  recommendedSkills?: Skill[];
+  skillDisclosureMode?: "inline" | "progressive";
   tokenOptimizer?: TokenOptimizer;
   activeSkillsContext?: string;
   explorationResult?: ExplorationResult | string;
@@ -178,6 +181,15 @@ export function composeSystemPromptParts(
 
   if (options.activeSkillsContext) {
     dynamicSections.push(options.activeSkillsContext);
+  } else if (options.skillDisclosureMode === "progressive") {
+    const catalogSkills = options.availableSkills ?? options.activeSkills ?? [];
+    const catalog = formatSkillCatalogBlock(
+      catalogSkills,
+      options.recommendedSkills ?? []
+    );
+    if (catalog) {
+      dynamicSections.push(catalog);
+    }
   } else if (options.activeSkills && options.activeSkills.length > 0) {
     const formatter = new SkillContextFormatter();
     const result = formatter.format(options.activeSkills);

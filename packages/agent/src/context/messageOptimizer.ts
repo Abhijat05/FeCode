@@ -14,6 +14,91 @@ export interface PrepareModelMessagesOptions {
   summarizeCompactedTurns?: (messages: ModelMessage[]) => string;
 }
 
+function isProtectedSkillToolMessage(msg: ModelMessage): boolean {
+  if (msg.role !== "tool" || !msg.content) {
+    return false;
+  }
+  if (
+    msg.content.includes('status="already_active"') ||
+    msg.content.includes('"alreadyActive":true')
+  ) {
+    return false;
+  }
+  return msg.name === "activate_skill" || msg.content.includes("<skill_content");
+}
+
+function extractAllSkillBlocksFromText(
+  rawContent: string,
+  bySkill: Map<string, string>
+): void {
+  let candidate = rawContent;
+
+  try {
+    const parsed = JSON.parse(rawContent) as {
+      output?: { content?: unknown; alreadyActive?: unknown };
+    };
+    if (parsed && typeof parsed === "object" && parsed.output) {
+      if (parsed.output.alreadyActive === true) {
+        return;
+      }
+      if (typeof parsed.output.content === "string") {
+        candidate = parsed.output.content;
+      }
+    }
+  } catch {
+    // Plain-text skill or compaction-notice content
+  }
+
+  let searchFrom = 0;
+  while (searchFrom < candidate.length) {
+    const startIdx = candidate.indexOf("<skill_content", searchFrom);
+    if (startIdx === -1) break;
+    if (candidate.slice(startIdx, startIdx + 120).includes('status="already_active"')) {
+      searchFrom = startIdx + 14;
+      continue;
+    }
+
+    const endTag = "</skill_content>";
+    const endIdx = candidate.indexOf(endTag, startIdx);
+    if (endIdx === -1) break;
+
+    let blockEnd = endIdx + endTag.length;
+    const resTag = "<skill_resources>";
+    const resEndTag = "</skill_resources>";
+    const between = candidate.slice(blockEnd, blockEnd + 32);
+    if (between.includes(resTag)) {
+      const resIdx = candidate.indexOf(resTag, blockEnd);
+      const resEndIdx = candidate.indexOf(resEndTag, resIdx);
+      if (resEndIdx !== -1) {
+        blockEnd = resEndIdx + resEndTag.length;
+      }
+    }
+
+    const block = candidate.slice(startIdx, blockEnd).trim();
+    const nameMatch = block.match(/<skill_content[^>]*\bname="([^"]+)"/);
+    const key = nameMatch ? nameMatch[1] : block.slice(0, 64);
+    bySkill.set(key, block);
+    searchFrom = blockEnd;
+  }
+}
+
+function extractRetainedSkillBlocks(droppedMessages: ModelMessage[]): string {
+  const bySkill = new Map<string, string>();
+  for (const msg of droppedMessages) {
+    if (!msg.content) continue;
+    if (
+      isProtectedSkillToolMessage(msg) ||
+      (msg.role === "user" && msg.content.includes("[Retained Active Skills Across Compaction]"))
+    ) {
+      extractAllSkillBlocksFromText(msg.content, bySkill);
+    }
+  }
+  if (bySkill.size === 0) {
+    return "";
+  }
+  return `[Retained Active Skills Across Compaction]\n${Array.from(bySkill.values()).join("\n\n")}`;
+}
+
 export function extractCompactedHistorySummary(
   droppedMessages: ModelMessage[],
   customSummarizer?: (messages: ModelMessage[]) => string
@@ -82,10 +167,20 @@ export function extractCompactedHistorySummary(
   return `[Structured Context Digest of Compacted Turns]\n${sections.join("\n")}`;
 }
 
-/**
- * Bounds and compacts message history before sending to the model provider, returning
- * optimization metadata (compacted, droppedTurnsCount, savedTokens).
- */
+function buildCompactionNotice(
+  droppedMessages: ModelMessage[],
+  customSummarizer?: (messages: ModelMessage[]) => string
+): string {
+  const summary = extractCompactedHistorySummary(droppedMessages, customSummarizer);
+  const retainedSkills = extractRetainedSkillBlocks(droppedMessages);
+  const parts = [
+    `[Context notice: Earlier conversation history was compacted to fit within the model context budget.]`
+  ];
+  if (summary) parts.push(summary);
+  if (retainedSkills) parts.push(retainedSkills);
+  return parts.join("\n\n");
+}
+
 /**
  * Strips <think>...</think> and <thinking>...</thinking> blocks in strictly linear O(N) time
  * using index slicing without regular expressions, eliminating polynomial ReDoS vulnerabilities.
@@ -108,7 +203,6 @@ export function stripThinkingTags(content: string): string {
 
       const endIdx = lower.indexOf(lowerClose, startIdx + lowerOpen.length);
       if (endIdx === -1) {
-        // Tag is unclosed; strip from startIdx to end of string
         result = result.slice(0, startIdx);
         break;
       }
@@ -134,9 +228,8 @@ export function optimizeModelMessages(
   );
   const maxToolChars = options.maxToolResultChars ?? defaultMaxToolChars;
 
-  // Step 1: Clean each message (strip think tags from assistant, truncate oversized tool results)
+  // Step 1: Clean each message (strip think tags from assistant, truncate oversized non-skill tool results)
   const cleanedMessages: ModelMessage[] = messages.map((m) => {
-    // Strip thinking tags from assistant messages
     if (m.role === "assistant" && m.content) {
       const sanitized = stripThinkingTags(m.content).trim();
       return {
@@ -145,8 +238,12 @@ export function optimizeModelMessages(
       };
     }
 
-    // Truncate oversized tool results
-    if (m.role === "tool" && m.content && m.content.length > maxToolChars) {
+    if (
+      m.role === "tool" &&
+      m.content &&
+      m.content.length > maxToolChars &&
+      !isProtectedSkillToolMessage(m)
+    ) {
       try {
         const parsed = JSON.parse(m.content);
         return {
@@ -154,7 +251,6 @@ export function optimizeModelMessages(
           content: sanitizeToolResultForContext(parsed, { maxChars: maxToolChars })
         };
       } catch {
-        // Plain text fallback
         const originalLen = m.content.length;
         const headLen = Math.floor(maxToolChars * 0.65);
         const tailLen = Math.floor(maxToolChars * 0.25);
@@ -172,7 +268,6 @@ export function optimizeModelMessages(
     return { ...m };
   });
 
-  // Step 2: Estimate token cost
   const estimateMessageTokens = (msgs: ModelMessage[]): number => {
     let total = 0;
     for (const msg of msgs) {
@@ -192,7 +287,7 @@ export function optimizeModelMessages(
           0
         );
       }
-      total += 10; // Message structure overhead
+      total += 10;
     }
     return total;
   };
@@ -202,8 +297,6 @@ export function optimizeModelMessages(
     return { messages: cleanedMessages, compacted: false };
   }
 
-  // Step 3: We are over budget. Find the start of the current active turn.
-  // The current active turn is from the last user message onwards.
   let lastUserIdx = -1;
   for (let i = cleanedMessages.length - 1; i >= 0; i--) {
     if (cleanedMessages[i].role === "user") {
@@ -212,8 +305,6 @@ export function optimizeModelMessages(
     }
   }
 
-  // If there is only one user message (or none), we can't drop earlier turns.
-  // Compact older tool results in the active turn if over budget.
   if (lastUserIdx <= 0) {
     const compactedMsgs = compactOlderToolResults(cleanedMessages, maxBudgetTokens, estimateMessageTokens);
     const finalTokens = estimateMessageTokens(compactedMsgs);
@@ -226,7 +317,6 @@ export function optimizeModelMessages(
     };
   }
 
-  // Identify turn boundaries (indices of all messages with role: "user" except index 0)
   const userIndices: number[] = [];
   for (let i = 1; i < lastUserIdx; i++) {
     if (cleanedMessages[i].role === "user") {
@@ -234,14 +324,10 @@ export function optimizeModelMessages(
     }
   }
 
-  // Try dropping turns from oldest to newest until within budget
   for (const cutoffIdx of userIndices) {
     const dropped = cleanedMessages.slice(0, cutoffIdx);
     const droppedUserTurns = dropped.filter((m) => m.role === "user").length;
-    const summary = extractCompactedHistorySummary(dropped, options.summarizeCompactedTurns);
-    const noticeContent = summary
-      ? `[Context notice: Earlier conversation history was compacted to fit within the model context budget.]\n\n${summary}`
-      : `[Context notice: Earlier conversation history was compacted to fit within the model context budget.]`;
+    const noticeContent = buildCompactionNotice(dropped, options.summarizeCompactedTurns);
 
     const candidateMessages: ModelMessage[] = [
       {
@@ -266,13 +352,9 @@ export function optimizeModelMessages(
     }
   }
 
-  // If still over budget, retain only the active turn from lastUserIdx
   const dropped = cleanedMessages.slice(0, lastUserIdx);
   const droppedUserTurns = dropped.filter((m) => m.role === "user").length;
-  const summary = extractCompactedHistorySummary(dropped, options.summarizeCompactedTurns);
-  const noticeContent = summary
-    ? `[Context notice: Earlier conversation history was compacted to fit within the model context budget.]\n\n${summary}`
-    : `[Context notice: Earlier conversation history was compacted to fit within the model context budget.]`;
+  const noticeContent = buildCompactionNotice(dropped, options.summarizeCompactedTurns);
 
   const finalActiveTurn: ModelMessage[] = [
     {
@@ -306,16 +388,6 @@ export function optimizeModelMessages(
   };
 }
 
-/**
- * Prepares and bounds the message history before sending to the model provider.
- * Ensures:
- * 1. Internal thinking tags (<think>...</think>) from earlier assistant turns are stripped so they don't bloat the context window.
- * 2. Excessively large tool results (e.g. huge file reads or command outputs) are safely truncated while retaining head and tail.
- * 3. If total estimated tokens exceed the budget, older turns are compacted starting at clean turn boundaries (role: "user")
- *    while strictly preserving:
- *    - The current active turn (the latest user message and all subsequent assistant/tool messages in the current loop)
- *    - Pairing of tool calls with tool results to avoid API protocol errors.
- */
 export function prepareModelMessages(
   messages: ModelMessage[],
   maxBudgetTokens: number = 16384,
@@ -324,11 +396,6 @@ export function prepareModelMessages(
   return optimizeModelMessages(messages, maxBudgetTokens, options).messages;
 }
 
-/**
- * Compacts older tool results in an active turn or message list when token budget is exceeded.
- * Strictly preserves tool call and tool result message pairings to satisfy API requirements,
- * while replacing bloated older tool outputs with concise notices.
- */
 function compactOlderToolResults(
   msgs: ModelMessage[],
   maxBudgetTokens: number,
@@ -342,13 +409,15 @@ function compactOlderToolResults(
   const result = msgs.map((m) => ({ ...m }));
   const toolIndices: number[] = [];
   for (let i = 0; i < result.length; i++) {
-    if (result[i].role === "tool" && result[i].content) {
+    if (
+      result[i].role === "tool" &&
+      result[i].content &&
+      !isProtectedSkillToolMessage(result[i])
+    ) {
       toolIndices.push(i);
     }
   }
 
-  // Compact older tool results from oldest to newest.
-  // Preserve the latest tool result untouched if possible so the model has recent context.
   const limit = Math.max(0, toolIndices.length - 1);
   for (let i = 0; i < limit; i++) {
     const idx = toolIndices[i];

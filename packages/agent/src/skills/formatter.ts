@@ -1,5 +1,6 @@
 import type { Skill, SkillExample } from "./types.js";
 import { estimateTokens } from "../optimization/estimator.js";
+import { neutralizeFenceTags } from "../context/toolResultSanitizer.js";
 
 export interface SkillContextDiagnostics {
   activeSkills: string[];
@@ -16,6 +17,98 @@ export interface FormattedSkillContext {
 
 export interface SkillContextFormatterOptions {
   maxTokens?: number;
+}
+
+export interface SkillCatalogFormatOptions {
+  maxChars?: number;
+}
+
+const DEFAULT_MAX_CATALOG_CHARS = 16_000;
+
+function escapeXmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[\r\n]+/g, " ");
+}
+
+function sanitizeSkillCatalogText(value: string): string {
+  return neutralizeFenceTags(value)
+    .replace(/<\/?(?:available_skills|recommended_skills|skill_content|skill_resources|skill|description)\b/gi, (m) => `&lt;${m.slice(1)}`);
+}
+
+/**
+ * Formats Tier 1 progressive disclosure metadata (<available_skills> and optional
+ * <recommended_skills> hints) within a bounded listing character budget.
+ */
+export function formatSkillCatalogBlock(
+  skills: Skill[],
+  recommendedSkills: Skill[] = [],
+  options: SkillCatalogFormatOptions = {}
+): string {
+  const maxChars = options.maxChars ?? DEFAULT_MAX_CATALOG_CHARS;
+  const invocable = skills.filter((s) => s.disableModelInvocation !== true);
+  if (invocable.length === 0) {
+    return "";
+  }
+
+  const headerLines = [
+    "## Available Skills",
+    "",
+    "Call `activate_skill` with a skill `name` before editing files or executing workflows in that domain. Only load skills relevant to the current task.",
+    "",
+    "<available_skills>"
+  ];
+
+  const entries: string[] = [];
+  let runningChars = headerLines.join("\n").length + "\n</available_skills>".length + 250;
+
+  for (const skill of invocable) {
+    const attrs: string[] = [
+      `name="${escapeXmlAttr(skill.name)}"`,
+      `category="${escapeXmlAttr(skill.category)}"`
+    ];
+    if (skill.paths && skill.paths.length > 0) {
+      attrs.push(`paths="${escapeXmlAttr(skill.paths.join(","))}"`);
+    }
+    if (skill.contextMode === "fork") {
+      attrs.push(`context="fork"`);
+    }
+    if (skill.resources && skill.resources.length > 0) {
+      attrs.push(`resources="${skill.resources.length}"`);
+    }
+    const desc = sanitizeSkillCatalogText(skill.description.trim());
+    const entry = `<skill ${attrs.join(" ")}>\n  <description>${desc}</description>\n</skill>`;
+
+    if (runningChars + entry.length + 1 > maxChars && entries.length > 0) {
+      break;
+    }
+    entries.push(entry);
+    runningChars += entry.length + 1;
+  }
+
+  const sections: string[] = [
+    ...headerLines,
+    ...entries,
+    "</available_skills>"
+  ];
+
+  const validRecommended = recommendedSkills.filter(
+    (s) => s.disableModelInvocation !== true && invocable.some((inv) => inv.name === s.name)
+  );
+  if (validRecommended.length > 0) {
+    const recNames = validRecommended.slice(0, 2).map((s) => `\`${s.name}\``).join(", ");
+    sections.push(
+      "",
+      "<recommended_skills>",
+      `Likely relevant for this request: ${recNames}. Call \`activate_skill\` if the task touches these areas.`,
+      "</recommended_skills>"
+    );
+  }
+
+  return sections.join("\n");
 }
 
 export class SkillContextFormatter {
@@ -45,18 +138,29 @@ export class SkillContextFormatter {
     }
 
     // Clone data to allow independent mutation (dropping sections)
-    const representations = skills.map((s) => ({
-      name: s.name,
-      description: s.description,
-      instructions: [...(s.instructions || [])],
-      workflow: [...(s.workflow || [])],
-      rules: [...(s.rules || [])],
-      antiPatterns: [...(s.antiPatterns || [])],
-      examples: [...(s.examples || [])]
-    }));
+    const representations = skills.map((s) => {
+      const hasStructuredSections =
+        (s.rules?.length ?? 0) > 0 ||
+        (s.workflow?.length ?? 0) > 0 ||
+        (s.antiPatterns?.length ?? 0) > 0 ||
+        (s.examples?.length ?? 0) > 0 ||
+        (s.instructions.length > 0 &&
+          !(s.instructions.length === 1 && s.instructions[0] === s.description));
+
+      return {
+        name: s.name,
+        description: s.description,
+        instructions: [...(s.instructions || [])],
+        workflow: [...(s.workflow || [])],
+        rules: [...(s.rules || [])],
+        antiPatterns: [...(s.antiPatterns || [])],
+        examples: [...(s.examples || [])],
+        fallbackRawBody: !hasStructuredSections && s.rawBody ? s.rawBody : undefined
+      };
+    });
 
     const diagnostics: SkillContextDiagnostics = {
-      activeSkills: skills.map(s => s.name),
+      activeSkills: skills.map((s) => s.name),
       estimatedTokens: 0,
       budget: this.maxTokens,
       wasReduced: false,
@@ -66,23 +170,17 @@ export class SkillContextFormatter {
     let content = this.render(representations);
     let tokens = this.estimateTokens(content);
 
-    // Reduction loop
-    // Priority of dropping:
-    // 1. Redundant examples (keep at most 1 example per skill), starting from lowest priority (last) skill
-    // 2. All examples, starting from lowest priority
-    // 3. Descriptions, starting from lowest priority
-    // 4. Instructions, starting from lowest priority
-    // We NEVER drop Rules, Workflow, or Anti-Patterns
-    
     const steps = [
       // Drop redundant examples
       ...representations.map((_rep, index) => () => {
-        // Reverse order (lowest priority first) -> actual index is (length - 1 - index)
         const target = representations[representations.length - 1 - index];
         if (target.examples.length > 1) {
           const removedCount = target.examples.length - 1;
           target.examples = [target.examples[0]];
-          diagnostics.sectionsRemoved.push({ skill: target.name, section: `redundant-examples (${removedCount})` });
+          diagnostics.sectionsRemoved.push({
+            skill: target.name,
+            section: `redundant-examples (${removedCount})`
+          });
           return true;
         }
         return false;
@@ -137,20 +235,28 @@ export class SkillContextFormatter {
     };
   }
 
-  private render(reps: Array<{
-    name: string;
-    description: string;
-    instructions: string[];
-    workflow: string[];
-    rules: string[];
-    antiPatterns: string[];
-    examples: SkillExample[];
-  }>): string {
-    const blocks = reps.map(rep => {
+  private render(
+    reps: Array<{
+      name: string;
+      description: string;
+      instructions: string[];
+      workflow: string[];
+      rules: string[];
+      antiPatterns: string[];
+      examples: SkillExample[];
+      fallbackRawBody?: string;
+    }>
+  ): string {
+    const blocks = reps.map((rep) => {
       const lines = [`### Skill: ${rep.name}`];
-      
+
       if (rep.description) {
         lines.push(rep.description);
+      }
+
+      if (rep.fallbackRawBody) {
+        lines.push(`\n${rep.fallbackRawBody}`);
+        return lines.join("\n");
       }
 
       if (rep.rules && rep.rules.length > 0) {

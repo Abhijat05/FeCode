@@ -124,6 +124,9 @@ export function getSecretReadApprovalReason(
   if (typeof rawPath !== "string" || !rawPath.trim()) {
     return null;
   }
+  if (isSecretFile(rawPath)) {
+    return `Accessing protected secret file '${path.basename(rawPath)}' via ${toolName} requires explicit user approval.`;
+  }
   const pathRes = resolveSafePath(cwd, rawPath);
   if ("error" in pathRes) {
     return null;

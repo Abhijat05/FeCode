@@ -1,9 +1,11 @@
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
+import * as path from "path";
 import * as readline from "readline";
 import type { Tool, ToolContext, ToolResult } from "@fecode/models";
 import { resolveSafePath } from "./pathUtils.js";
 import { isBinaryPath, isBinaryBuffer } from "./binaryUtils.js";
+import { isResolvedSecretPath } from "../editing/validator.js";
 
 export interface ReadFileInput {
   path: string;
@@ -23,6 +25,7 @@ export interface ReadFileToolOptions {
   maxBytes?: number;
   maxDefaultLines?: number;
   statFn?: (path: string) => Promise<fsSync.Stats>;
+  allowedExternalReadDirs?: string[] | (() => string[]);
 }
 
 export class ReadFileTool
@@ -56,11 +59,13 @@ export class ReadFileTool
   private readonly maxBytes: number;
   private readonly maxDefaultLines: number;
   private readonly statFn: (path: string) => Promise<fsSync.Stats>;
+  private readonly allowedExternalReadDirs?: string[] | (() => string[]);
 
   constructor(options: ReadFileToolOptions = {}) {
     this.maxBytes = options.maxBytes ?? 100 * 1024; // 100 KB default
     this.maxDefaultLines = options.maxDefaultLines ?? 400;
     this.statFn = options.statFn ?? fs.stat;
+    this.allowedExternalReadDirs = options.allowedExternalReadDirs;
   }
 
   async execute(
@@ -77,7 +82,25 @@ export class ReadFileTool
       };
     }
 
-    const pathRes = resolveSafePath(context.cwd, input.path);
+    let pathRes = resolveSafePath(context.cwd, input.path);
+    if (
+      "error" in pathRes &&
+      pathRes.error.code === "PATH_OUT_OF_BOUNDS" &&
+      path.isAbsolute(input.path)
+    ) {
+      const externalDirs =
+        typeof this.allowedExternalReadDirs === "function"
+          ? this.allowedExternalReadDirs()
+          : this.allowedExternalReadDirs || [];
+      for (const dir of externalDirs) {
+        if (!dir) continue;
+        const candidateRes = resolveSafePath(dir, input.path);
+        if (!("error" in candidateRes) && !isResolvedSecretPath(candidateRes)) {
+          pathRes = candidateRes;
+          break;
+        }
+      }
+    }
     if ("error" in pathRes) {
       return {
         success: false,

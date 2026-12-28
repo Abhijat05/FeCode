@@ -617,6 +617,21 @@ export class DefaultExecutionHandoffManager implements ExecutionHandoffManager {
           type: "requires_approval",
           reason: secretReadReason
         };
+      } else {
+        const toolOnlyRisk = this.options.executionPolicy.assess({
+          userMessage: "",
+          cwd: context.cwd,
+          affectedFiles: targetFiles,
+          operations: [tool.name]
+        });
+        if (toolOnlyRisk.requiresExplicitApproval) {
+          permissionDecision = {
+            type: "requires_approval",
+            reason:
+              toolOnlyRisk.reasons.join("; ") ||
+              `Critical-risk operation '${tool.name}' requires explicit user approval.`
+          };
+        }
       }
     }
 

@@ -4,7 +4,20 @@ export type SkillCategory =
   | "styling"
   | "testing"
   | "accessibility"
-  | "architecture";
+  | "architecture"
+  | "design"
+  | "quality"
+  | "debugging"
+  | "layout"
+  | "performance"
+  | "verification"
+  | "language"
+  | "security"
+  | "meta";
+
+export type SkillSourceScope = "workspace" | "ancestor" | "user" | "builtin";
+
+export type SkillContextMode = "inline" | "fork";
 
 export interface SkillExample {
   title: string;
@@ -28,6 +41,16 @@ export interface Skill {
   description: string;
   category: SkillCategory;
   version: string;
+
+  license?: string;
+  compatibility?: string;
+  metadata?: Record<string, string>;
+  allowedTools?: string[];
+  paths?: string[];
+  disableModelInvocation?: boolean;
+  userInvocable?: boolean;
+  contextMode?: SkillContextMode;
+  capabilities?: string[];
 
   activation?: SkillActivation;
 
@@ -60,6 +83,31 @@ export interface Skill {
    * Reference file paths or documentation metadata.
    */
   references?: SkillReference[];
+
+  /**
+   * Full stripped markdown body after YAML frontmatter for progressive disclosure.
+   */
+  rawBody?: string;
+
+  /**
+   * Absolute directory path containing SKILL.md when loaded from filesystem.
+   */
+  baseDir?: string;
+
+  /**
+   * Discovery precedence scope when loaded via multi-scope discovery.
+   */
+  sourceScope?: SkillSourceScope;
+
+  /**
+   * Relative paths under references/, scripts/, or assets/ inside baseDir.
+   */
+  resources?: string[];
+
+  /**
+   * Non-fatal Agent Skills spec or validation warnings.
+   */
+  warnings?: string[];
 }
 
 export interface SkillRegistry {

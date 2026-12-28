@@ -130,7 +130,7 @@ export class DefaultResumeManager implements ResumeManager {
       operations: originalRun.tools.map((t) => t.toolName)
     });
 
-    // 5. Re-evaluate skills
+    // 5. Re-evaluate skills (preserving dynamically activated skills still in registry)
     let reassessedSkills: string[] = [];
     if (this.skillRegistry && this.activationPolicy) {
       const activation = this.activationPolicy.activate(
@@ -138,7 +138,12 @@ export class DefaultResumeManager implements ResumeManager {
         this.skillRegistry,
         this.projectContext
       );
-      reassessedSkills = activation.skills.map((s: { name: string }) => s.name);
+      const fromOriginal = (originalRun.activeSkills || []).filter((name) =>
+        this.skillRegistry!.has(name)
+      );
+      reassessedSkills = Array.from(
+        new Set([...fromOriginal, ...activation.skills.map((s: { name: string }) => s.name)])
+      );
     } else {
       reassessedSkills = [...originalRun.activeSkills];
     }

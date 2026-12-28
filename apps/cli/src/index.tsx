@@ -80,6 +80,37 @@ async function promptWorkspaceMcpTrust(
   }
 }
 
+async function promptWorkspaceSkillsTrust(
+  skills: Array<{ name: string; scope: string; path: string }>
+): Promise<boolean> {
+  process.stderr.write(
+    `\nWorkspace defines ${skills.length} local skill(s):\n`
+  );
+  for (const s of skills) {
+    process.stderr.write(
+      `  - ${sanitizeTerminalPreview(s.name)} (${sanitizeTerminalPreview(s.scope)}): ${sanitizeTerminalPreview(s.path)}\n`
+    );
+  }
+
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stderr
+  });
+
+  try {
+    const answer = await new Promise<string>((resolve) => {
+      rl.question(
+        "Load and trust these workspace skills for this session? [y/N]: ",
+        (ans) => resolve(ans)
+      );
+    });
+    const normalized = answer.trim().toLowerCase();
+    return normalized === "y" || normalized === "yes";
+  } finally {
+    rl.close();
+  }
+}
+
 async function promptWorkingDirectoryAdoption(
   currentCwd: string,
   targetCwd: string
@@ -144,6 +175,7 @@ Options:
   -r, --resume <id>   Resume a previous session or historical run by ID
   --mode <mode>       Initial execution mode: plan, accept-edits, or auto (default: auto)
   --trust-mcp         Trust and connect workspace .fecode/mcp.json servers without prompt
+  --trust-skills      Trust and load workspace .fecode/skills, .agents/skills, and .claude/skills without prompt
   --preview-spinners  Preview all animated TUI activity indicators live
 
 Environment Variables:
@@ -426,7 +458,41 @@ Interactive Commands (inside TUI):
             baseUrl
           });
 
-    const registry = createDefaultToolRegistry();
+    const skillLoader = new SkillLoader();
+    const skillRegistry = new DefaultSkillRegistry();
+    const activationPolicy = new SkillActivationPolicy();
+
+    const workspaceSkillCandidates = await skillLoader.findWorkspaceSkillCandidates(cwd);
+    let trustWorkspaceSkills = args.includes("--trust-skills");
+    if (
+      workspaceSkillCandidates.length > 0 &&
+      !trustWorkspaceSkills &&
+      process.stdin.isTTY &&
+      !process.env.VITEST &&
+      !process.env.CI_TEST_MODE
+    ) {
+      trustWorkspaceSkills = await promptWorkspaceSkillsTrust(workspaceSkillCandidates);
+    }
+
+    const discovery = await skillLoader.discoverSkillsMultiScope({
+      cwd,
+      trustWorkspaceSkills
+    });
+    for (const s of discovery.skills) {
+      skillRegistry.register(s);
+    }
+    // Preserve built-in TS-only skills (e.g., typescript-frontend) without overriding discovered SKILL.md entries
+    const fallbackRegistry = new DefaultSkillRegistry();
+    registerBuiltinSkills(fallbackRegistry);
+    for (const builtin of fallbackRegistry.list()) {
+      if (!skillRegistry.has(builtin.name)) {
+        skillRegistry.register(builtin);
+      }
+    }
+
+    const registry = createDefaultToolRegistry({
+      allowedExternalReadDirs: discovery.trustedBaseDirs
+    });
 
     const mcpConfig = loadMcpConfig(cwd);
     if (mcpConfig.mcpServers && Object.keys(mcpConfig.mcpServers).length > 0) {
@@ -450,23 +516,13 @@ Interactive Commands (inside TUI):
       }
     }
 
-    const skillLoader = new SkillLoader();
-    const skillRegistry = new DefaultSkillRegistry();
-    const activationPolicy = new SkillActivationPolicy();
-
-    // We can lazily load built-in skills asynchronously.
-    registerBuiltinSkills(skillRegistry);
-    const builtinSkills = await skillLoader.discoverSkills(skillLoader.getBuiltinSkillsDir());
-    for (const s of builtinSkills) {
-      skillRegistry.register(s);
-    }
-
     agent = new AgentRuntime(modelProvider, {
       registry,
       approvalResolver,
       projectContext,
       skillRegistry,
       activationPolicy,
+      skillDisclosureMode: "progressive",
       executionMode: initialExecutionMode,
       sessionId: initialSessionData?.sessionId
     });

@@ -10,10 +10,54 @@ export interface RecommendSkillsOptions {
   request: string;
   registry: SkillRegistry;
   projectContext?: ProjectContext;
+  activeFiles?: string[];
   maxResults?: number;
 }
 
 const MAX_DEFAULT = 3;
+
+export function matchesSkillPathGlob(filePath: string, pattern: string): boolean {
+  const normPath = filePath.replace(/\\/g, "/").replace(/^\.\//, "").trim();
+  const normPattern = pattern.replace(/\\/g, "/").replace(/^\.\//, "").trim();
+  if (!normPath || !normPattern) return false;
+
+  // Convert glob safely in linear pass without backtracking traps
+  let regexStr = "^";
+  let i = 0;
+  while (i < normPattern.length) {
+    const ch = normPattern[i];
+    if (ch === "*") {
+      if (normPattern[i + 1] === "*") {
+        if (normPattern[i + 2] === "/") {
+          regexStr += "(?:.*/)?";
+          i += 3;
+          continue;
+        }
+        regexStr += ".*";
+        i += 2;
+        continue;
+      }
+      regexStr += "[^/]*";
+      i += 1;
+    } else if (ch === "?") {
+      regexStr += "[^/]";
+      i += 1;
+    } else if (/[.+^${}()|[\]\\]/.test(ch)) {
+      regexStr += `\\${ch}`;
+      i += 1;
+    } else {
+      regexStr += ch;
+      i += 1;
+    }
+  }
+  regexStr += "$";
+
+  try {
+    return new RegExp(regexStr, "i").test(normPath);
+  } catch {
+    return false;
+  }
+}
 
 // ─── Normalisation ────────────────────────────────────────────────────────────
 
@@ -27,22 +71,20 @@ function tokenize(text: string): Set<string> {
   return new Set(normalise(text).split(" ").filter((t) => t.length > 0));
 }
 
+function extractCandidatePathsFromRequest(request: string): string[] {
+  const matches = request.match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.*-]+)+/g);
+  return matches ? matches.map((m) => m.replace(/\\/g, "/")) : [];
+}
+
 // ─── Strong-signal keyword tables ─────────────────────────────────────────────
 
 const KEYWORD_BOOST: Array<{ keywords: string[]; skillName: string; bonus: number }> = [
-  // build/create/design/implement → frontend-design
   { keywords: ["build", "create", "design", "redesign", "implement", "make", "add", "write", "polished", "new", "settings", "dashboard"], skillName: "frontend-design", bonus: 15 },
-  // review/audit/assess/evaluate → ui-review
   { keywords: ["review", "audit", "assess", "evaluate", "critique"], skillName: "ui-review", bonus: 15 },
-  // responsive/mobile/viewport/layout/breakpoint → responsive-design
   { keywords: ["responsive", "mobile", "viewport", "breakpoint", "narrow", "screen", "widths"], skillName: "responsive-design", bonus: 15 },
-  // fix/debug/broken/error/bug/doesn't work/failing → frontend-debugging
   { keywords: ["fix", "debug", "broken", "breaks", "break", "error", "bug", "failing", "doesn", "work", "wrong", "crash", "throws", "throwing", "rendering", "render"], skillName: "frontend-debugging", bonus: 15 },
-  // accessibility
   { keywords: ["accessible", "accessibility", "a11y", "aria", "reader"], skillName: "accessibility", bonus: 15 },
-  // frontend-performance
   { keywords: ["slow", "performance", "optimize", "fast", "speed", "bottleneck"], skillName: "frontend-performance", bonus: 15 },
-  // frontend-testing
   { keywords: ["test", "testing", "jest", "vitest", "coverage", "mock"], skillName: "frontend-testing", bonus: 15 }
 ];
 
@@ -89,6 +131,7 @@ const SCORE_DESCRIPTION = 2;
 const SCORE_INSTRUCTION = 1;
 const SCORE_NOT_WHEN_PENALTY = -10;
 const SCORE_FRAMEWORK_MATCH = 4;
+const SCORE_PATH_GLOB_MATCH = 6;
 
 const FRAMEWORK_SKILL_MAP: Record<string, string[]> = {
   react: ["react"],
@@ -99,17 +142,20 @@ const FRAMEWORK_SKILL_MAP: Record<string, string[]> = {
   sveltekit: ["svelte"]
 };
 
-// Skills in these categories are framework/tool specific
 const FRAMEWORK_CATEGORIES = new Set(["framework", "styling"]);
 
 function scoreSkill(
   skill: Skill,
   requestTokens: Set<string>,
-  projectContext?: ProjectContext
+  projectContext?: ProjectContext,
+  candidatePaths: string[] = []
 ): number {
+  if (skill.disableModelInvocation === true) {
+    return 0;
+  }
+
   let score = 0;
 
-  // Framework/styling skills require explicit request mention OR project context match
   const isFrameworkCategory = FRAMEWORK_CATEGORIES.has(skill.category);
   const nameTokens = tokenize(normalise(skill.name));
   const hasNameMention = [...nameTokens].some((t) => requestTokens.has(t));
@@ -118,8 +164,16 @@ function scoreSkill(
       (FRAMEWORK_SKILL_MAP[projectContext.framework] ?? []).includes(skill.name)) ||
     (projectContext?.styling && projectContext.styling.includes(skill.name));
 
-  if (isFrameworkCategory && !hasNameMention && !isProjectFrameworkMatch) {
-    return 0; // Exclude framework skills when neither context nor request references them
+  const hasPathMatch = Boolean(
+    skill.paths &&
+      skill.paths.length > 0 &&
+      candidatePaths.some((filePath) =>
+        skill.paths!.some((glob) => matchesSkillPathGlob(filePath, glob))
+      )
+  );
+
+  if (isFrameworkCategory && !hasNameMention && !isProjectFrameworkMatch && !hasPathMatch) {
+    return 0;
   }
 
   if (skill.name === "ui-review") {
@@ -133,7 +187,6 @@ function scoreSkill(
     }
   }
 
-  // ── Strong-signal keyword boost ────────────────────────────────────────────
   for (const entry of KEYWORD_BOOST) {
     if (entry.skillName === skill.name) {
       const matched = entry.keywords.some((kw) => requestTokens.has(kw));
@@ -141,7 +194,6 @@ function scoreSkill(
     }
   }
 
-  // ── Exact skill name match ──────────────────────────────────────────────────
   const allNameTokensPresent = nameTokens.size > 0 && [...nameTokens].every((t) => requestTokens.has(t));
   if (allNameTokensPresent) {
     score += SCORE_EXACT_NAME;
@@ -153,7 +205,6 @@ function scoreSkill(
     }
   }
 
-  // ── Activation when phrases ─────────────────────────────────────────────────
   if (skill.activation?.when) {
     for (const phrase of skill.activation.when) {
       const ps = phraseScore(phrase, requestTokens);
@@ -163,7 +214,6 @@ function scoreSkill(
     }
   }
 
-  // ── Activation notWhen penalty ──────────────────────────────────────────────
   if (skill.activation?.notWhen) {
     for (const phrase of skill.activation.notWhen) {
       const ps = phraseScore(phrase, requestTokens);
@@ -173,7 +223,6 @@ function scoreSkill(
     }
   }
 
-  // ── Description word matches ────────────────────────────────────────────────
   const descTokens = tokenize(skill.description);
   for (const t of descTokens) {
     if (requestTokens.has(t) && t.length > 3) {
@@ -181,7 +230,6 @@ function scoreSkill(
     }
   }
 
-  // ── Instruction word matches (low signal) ───────────────────────────────────
   for (const inst of skill.instructions) {
     const instTokens = tokenize(inst);
     for (const t of instTokens) {
@@ -192,19 +240,20 @@ function scoreSkill(
     }
   }
 
-  // ── Project context framework boost ────────────────────────────────────────
   if (isProjectFrameworkMatch) {
     score += SCORE_FRAMEWORK_MATCH;
-    // Boost framework skills if the request contains an active frontend verb
-    if ([...requestTokens].some(t => FRONTEND_ACTION_VERBS.has(t))) {
+    if ([...requestTokens].some((t) => FRONTEND_ACTION_VERBS.has(t))) {
       score += 2;
     }
   }
 
-  // ── Backend keyword penalty ───────────────────────────────────────────────
-  const hasBackendKeywords = BACKEND_PENALTY_KEYWORDS.some(kw => requestTokens.has(kw));
+  if (hasPathMatch) {
+    score += SCORE_PATH_GLOB_MATCH;
+  }
+
+  const hasBackendKeywords = BACKEND_PENALTY_KEYWORDS.some((kw) => requestTokens.has(kw));
   if (hasBackendKeywords) {
-    score -= 30; // Strong penalty for all frontend skills on backend tasks
+    score -= 30;
   }
 
   return score;
@@ -213,19 +262,21 @@ function scoreSkill(
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 export function recommendSkillsFromRequest(options: RecommendSkillsOptions): SkillRecommendation[] {
-  const { request, registry, projectContext, maxResults = MAX_DEFAULT } = options;
+  const { request, registry, projectContext, activeFiles = [], maxResults = MAX_DEFAULT } = options;
   const requestTokens = tokenize(request);
+  const candidatePaths = Array.from(
+    new Set([...activeFiles, ...extractCandidatePathsFromRequest(request)])
+  );
 
   const scored: SkillRecommendation[] = [];
 
   for (const skill of registry.list()) {
-    const score = scoreSkill(skill, requestTokens, projectContext);
+    const score = scoreSkill(skill, requestTokens, projectContext, candidatePaths);
     if (score > 0) {
       scored.push({ skill, score });
     }
   }
 
-  // Sort: descending by score, then ascending by name for deterministic tie-breaking
   scored.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     return a.skill.name.localeCompare(b.skill.name);

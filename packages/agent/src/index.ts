@@ -659,10 +659,12 @@ export * from "./skills/builtins/index.js";
 export * from "./skills/recommender.js";
 export * from "./skills/selector.js";
 export * from "./skills/composer.js";
+export * from "./skills/formatter.js";
 export * from "./skills/parser.js";
 export * from "./skills/loader.js";
 export * from "./skills/requestRecommender.js";
 export * from "./skills/activation.js";
+export * from "./skills/activateSkillTool.js";
 export * from "./optimization/index.js";
 export * from "./policies/index.js";
 export type {

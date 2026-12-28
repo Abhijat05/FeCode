@@ -201,7 +201,7 @@ export class DefaultRecoveryContinuationManager
       // fallback
     }
 
-    // Re-evaluate skills
+    // Re-evaluate skills (retaining valid skills already activated during the run)
     let reassessedSkills: string[] | undefined;
     if (this.options.skillRegistry && this.options.activationPolicy) {
       try {
@@ -209,7 +209,14 @@ export class DefaultRecoveryContinuationManager
           options.userRequest || plan.userRequestSummary,
           this.options.skillRegistry
         );
-        reassessedSkills = activated.skills.map((s) => s.name);
+        const priorSkills = this.options.diagnosticsManager
+          ? (this.options.diagnosticsManager.getRunSummary(plan.runId)?.activeSkills || []).filter(
+              (name) => this.options.skillRegistry!.has(name)
+            )
+          : [];
+        reassessedSkills = Array.from(
+          new Set([...priorSkills, ...activated.skills.map((s) => s.name)])
+        );
       } catch {
         // ignore
       }

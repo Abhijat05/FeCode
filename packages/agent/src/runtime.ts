@@ -23,9 +23,14 @@ import type { Agent, AgentEvent, AgentInput } from "./index.js";
 import { DEFAULT_SYSTEM_PROMPT } from "./systemPrompt.js";
 import type { CommandResult } from "./commands/types.js";
 import type { ProjectContext } from "./project/types.js";
-import type { SkillRegistry } from "./skills/types.js";
+import type { Skill, SkillRegistry } from "./skills/types.js";
 import { SkillActivationPolicy } from "./skills/activation.js";
 import { composeSystemPromptParts } from "./skills/composer.js";
+import {
+  ActivateSkillTool,
+  formatSkillActivationContent,
+  type ActivateSkillOutput
+} from "./skills/activateSkillTool.js";
 import type { TokenOptimizer } from "./optimization/types.js";
 import { DefaultTokenOptimizer } from "./optimization/defaultOptimizer.js";
 import type { AgentPolicyRegistry } from "./policies/types.js";
@@ -192,6 +197,73 @@ const READ_ONLY_MEMOIZABLE_TOOLS = new Set([
   "search_files"
 ]);
 
+const READ_ONLY_PLAYWRIGHT_MCP_TOOLS = new Set([
+  "mcp__playwright__browser_snapshot",
+  "mcp__playwright__browser_console_messages",
+  "mcp__playwright__browser_network_requests",
+  "mcp__playwright__browser_take_screenshot",
+  "mcp__playwright__browser_wait_for"
+]);
+
+function extractActiveSkillsFromMessages(messages: ModelMessage[]): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const tagRegex = /<skill_content\b([^>]*)>/g;
+
+  for (const msg of messages) {
+    if (!msg.content || !msg.content.includes("<skill_content")) continue;
+    tagRegex.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = tagRegex.exec(msg.content)) !== null) {
+      const attrs = match[1] || "";
+      if (attrs.includes('status="already_active"')) continue;
+      const nameMatch = attrs.match(/\bname="([^"]+)"/);
+      const skillName = nameMatch?.[1];
+      if (skillName && !seen.has(skillName)) {
+        seen.add(skillName);
+        names.push(skillName);
+      }
+    }
+  }
+
+  return names;
+}
+
+function detectSkillScriptCommand(
+  toolName: string,
+  args: Record<string, unknown>,
+  activeSkillNames: Set<string>,
+  registry?: SkillRegistry
+): string | undefined {
+  if (toolName !== "execute_command") return undefined;
+  const cmd = typeof args.command === "string" ? args.command.trim() : "";
+  if (!cmd) return undefined;
+
+  const lowerCmd = cmd.toLowerCase().replace(/\\/g, "/");
+  if (registry && activeSkillNames.size > 0) {
+    for (const skillName of activeSkillNames) {
+      const skill = registry.get(skillName);
+      if (skill?.baseDir) {
+        const normalizedBase = skill.baseDir.toLowerCase().replace(/\\/g, "/");
+        if (lowerCmd.includes(normalizedBase)) {
+          return cmd;
+        }
+      }
+    }
+  }
+
+  if (
+    activeSkillNames.size > 0 &&
+    /(?:^|[\s"'`])(?:\.fecode|\.agents|\.claude)\/skills\/|(?:^|[\s"'`])skills\/[^/\s]+\/scripts\//.test(
+      lowerCmd
+    )
+  ) {
+    return cmd;
+  }
+
+  return undefined;
+}
+
 export interface AgentRuntimeOptions {
   systemPrompt?: string;
   sessionId?: string;
@@ -203,6 +275,8 @@ export interface AgentRuntimeOptions {
   projectContext?: ProjectContext;
   skillRegistry?: SkillRegistry;
   activationPolicy?: SkillActivationPolicy;
+  skillDisclosureMode?: "inline" | "progressive";
+  isForkedSkillRun?: boolean;
   tokenOptimizer?: TokenOptimizer;
   policyRegistry?: AgentPolicyRegistry;
   repositoryExplorer?: RepositoryExplorer;
@@ -253,6 +327,10 @@ export class AgentRuntime implements Agent {
   private readonly projectContext?: ProjectContext;
   private readonly skillRegistry?: SkillRegistry;
   private readonly activationPolicy?: SkillActivationPolicy;
+  private readonly skillDisclosureMode: "inline" | "progressive";
+  private readonly isForkedSkillRun: boolean;
+  private readonly sessionActivatedSkills: Set<string> = new Set();
+  private readonly activeSkillCapabilities: Set<string> = new Set();
   private readonly tokenOptimizer: TokenOptimizer;
   private readonly policyRegistry: AgentPolicyRegistry;
   private readonly repositoryExplorer?: RepositoryExplorer;
@@ -319,6 +397,24 @@ export class AgentRuntime implements Agent {
     this.projectContext = options.projectContext;
     this.skillRegistry = options.skillRegistry;
     this.activationPolicy = options.activationPolicy;
+    this.isForkedSkillRun = options.isForkedSkillRun ?? false;
+    this.skillDisclosureMode =
+      options.skillDisclosureMode ??
+      (this.registry.get("activate_skill") ? "progressive" : "inline");
+    if (
+      this.skillDisclosureMode === "progressive" &&
+      this.skillRegistry &&
+      !this.isForkedSkillRun &&
+      !this.registry.get("activate_skill")
+    ) {
+      this.registry.register(
+        new ActivateSkillTool({
+          skillRegistry: this.skillRegistry,
+          isAlreadyActive: (skillName) => this.sessionActivatedSkills.has(skillName),
+          forkRunner: (params) => this.runForkedSkill(params)
+        })
+      );
+    }
     this.tokenOptimizer = options.tokenOptimizer || new DefaultTokenOptimizer();
     this.policyRegistry = options.policyRegistry || new DefaultAgentPolicyRegistry();
     this.repositoryExplorer = options.repositoryExplorer;
@@ -1029,6 +1125,8 @@ export class AgentRuntime implements Agent {
     this.lastToolCallKey = null;
     this.consecutiveToolCallCount = 0;
     this.completionTracker.reset();
+    this.sessionActivatedSkills.clear();
+    this.activeSkillCapabilities.clear();
     this.state.status = "idle";
     if (this.repositoryExplorer) {
       this.repositoryExplorer.invalidate();
@@ -1053,6 +1151,15 @@ export class AgentRuntime implements Agent {
     this.lastToolCallKey = null;
     this.consecutiveToolCallCount = 0;
     this.completionTracker.reset();
+    this.sessionActivatedSkills.clear();
+    this.activeSkillCapabilities.clear();
+    for (const skillName of extractActiveSkillsFromMessages(this.state.messages)) {
+      this.sessionActivatedSkills.add(skillName);
+      const skill = this.skillRegistry?.get(skillName);
+      for (const cap of skill?.capabilities ?? []) {
+        this.activeSkillCapabilities.add(cap);
+      }
+    }
   }
 
   public transitionRunStateDirect(
@@ -1281,9 +1388,12 @@ export class AgentRuntime implements Agent {
     );
 
     try {
-      const activeSkillNames = this.skillRegistry
-        ? this.skillRegistry.list().map((s) => s.name)
-        : [];
+      const activeSkillNames =
+        this.skillDisclosureMode === "progressive"
+          ? Array.from(this.sessionActivatedSkills)
+          : this.skillRegistry
+            ? this.skillRegistry.list().map((s) => s.name)
+            : [];
       this.currentPlan = await this.planner.createPlan({
         runId,
         userMessage: input.message,
@@ -1369,8 +1479,33 @@ export class AgentRuntime implements Agent {
       decision.taskKind !== "git_inspect" &&
       decision.taskKind !== "conceptual";
 
-    let activeSkillsForRun: import("./skills/types.js").Skill[] = [];
-    if (shouldActivateSkills && this.skillRegistry && this.activationPolicy) {
+    let activeSkillsForRun: Skill[] = [];
+    let availableSkillsForCatalog: Skill[] = [];
+    let recommendedSkillsForCatalog: Skill[] = [];
+
+    if (this.skillDisclosureMode === "progressive") {
+      if (this.skillRegistry && !this.isForkedSkillRun) {
+        availableSkillsForCatalog = this.skillRegistry
+          .list()
+          .filter((s) => !s.disableModelInvocation);
+        if (shouldActivateSkills && this.activationPolicy) {
+          const recommended = this.activationPolicy.activate(
+            input.message,
+            this.skillRegistry,
+            this.projectContext
+          );
+          recommendedSkillsForCatalog = recommended.skills.filter(
+            (s) => !s.disableModelInvocation
+          );
+        }
+      }
+      if (this.sessionActivatedSkills.size > 0) {
+        this.diagnosticsManager.recordSkills(
+          runId,
+          Array.from(this.sessionActivatedSkills)
+        );
+      }
+    } else if (shouldActivateSkills && this.skillRegistry && this.activationPolicy) {
       const activated = this.activationPolicy.activate(
         input.message,
         this.skillRegistry,
@@ -1378,7 +1513,15 @@ export class AgentRuntime implements Agent {
       );
       activeSkillsForRun = activated.skills;
       if (activeSkillsForRun.length > 0) {
-        yield { type: "skills_activated", skills: activeSkillsForRun.map((s) => s.name) };
+        const names = activeSkillsForRun.map((s) => s.name);
+        this.diagnosticsManager.recordSkills(runId, names);
+        for (const s of activeSkillsForRun) {
+          this.sessionActivatedSkills.add(s.name);
+          for (const cap of s.capabilities ?? []) {
+            this.activeSkillCapabilities.add(cap);
+          }
+        }
+        yield { type: "skills_activated", skills: names };
       }
     }
 
@@ -1388,7 +1531,10 @@ export class AgentRuntime implements Agent {
       baseSystemPrompt: this.systemPrompt,
       policies,
       projectContext: this.projectContext,
+      skillDisclosureMode: this.isForkedSkillRun ? "inline" : this.skillDisclosureMode,
       activeSkills: activeSkillsForRun,
+      availableSkills: availableSkillsForCatalog,
+      recommendedSkills: recommendedSkillsForCatalog,
       tokenOptimizer: activeSkillsForRun.length > 0 ? this.tokenOptimizer : undefined,
       explorationResult,
       codeContext,
@@ -1421,7 +1567,11 @@ export class AgentRuntime implements Agent {
         const registeredTools = this.registry.list();
         const modeFilteredTools =
           activeExecutionMode === "plan"
-            ? registeredTools.filter((t) => (t.permissionCategory || "read") === "read")
+            ? registeredTools.filter(
+                (t) =>
+                  (t.permissionCategory || "read") === "read" ||
+                  READ_ONLY_PLAYWRIGHT_MCP_TOOLS.has(t.name)
+              )
             : registeredTools;
         const toolDefinitions = isForcedFinalTurn
           ? []
@@ -2181,11 +2331,28 @@ export class AgentRuntime implements Agent {
         affectedFilePath = args.path;
       }
 
+      const normalizedArgs =
+        normalizedCall.arguments && typeof normalizedCall.arguments === "object"
+          ? (normalizedCall.arguments as Record<string, unknown>)
+          : {};
+      const skillCapsForRisk =
+        normalizedCall.name !== "activate_skill" && this.activeSkillCapabilities.size > 0
+          ? Array.from(this.activeSkillCapabilities)
+          : undefined;
+      const skillScriptCommand = detectSkillScriptCommand(
+        normalizedCall.name,
+        normalizedArgs,
+        this.sessionActivatedSkills,
+        this.skillRegistry
+      );
+
       const toolRisk = this.executionPolicy.assess({
         userMessage: input.message,
         cwd: input.cwd,
         affectedFiles: affectedFilePath ? [affectedFilePath] : [],
-        operations: [normalizedCall.name]
+        operations: [normalizedCall.name],
+        skillCapabilities: skillCapsForRisk,
+        skillScriptCommand
       });
 
       let checkpointError: ToolResult | null = null;
@@ -2235,6 +2402,18 @@ export class AgentRuntime implements Agent {
           toolContext
         );
 
+        if (
+          decision.type === "denied" &&
+          activeExecutionMode === "plan" &&
+          READ_ONLY_PLAYWRIGHT_MCP_TOOLS.has(normalizedCall.name) &&
+          decision.reason.includes("Plan mode is read-only")
+        ) {
+          decision = {
+            type: "requires_approval",
+            reason: `Read-only browser inspection tool '${normalizedCall.name}' in plan mode requires explicit user approval.`
+          };
+        }
+
         if (decision.type === "allowed") {
           const secretReadReason = getSecretReadApprovalReason(
             normalizedCall.name,
@@ -2251,7 +2430,9 @@ export class AgentRuntime implements Agent {
               userMessage: "",
               cwd: input.cwd,
               affectedFiles: affectedFilePath ? [affectedFilePath] : [],
-              operations: [normalizedCall.name]
+              operations: [normalizedCall.name],
+              skillCapabilities: skillCapsForRisk,
+              skillScriptCommand
             });
             if (toolOnlyRisk.requiresExplicitApproval) {
               decision = {
@@ -2478,6 +2659,24 @@ export class AgentRuntime implements Agent {
 
     yield { type: "tool_result", result, callId: call.id };
 
+    if (call.name === "activate_skill" && result.success) {
+      const activateOut = result.output as ActivateSkillOutput | undefined;
+      if (activateOut?.name && !activateOut.alreadyActive) {
+        this.sessionActivatedSkills.add(activateOut.name);
+        const activatedSkill = this.skillRegistry?.get(activateOut.name);
+        for (const cap of activatedSkill?.capabilities ?? []) {
+          this.activeSkillCapabilities.add(cap);
+        }
+        this.diagnosticsManager.recordSkills(
+          runId,
+          Array.from(this.sessionActivatedSkills)
+        );
+        if (!this.isForkedSkillRun) {
+          yield { type: "skills_activated", skills: [activateOut.name] };
+        }
+      }
+    }
+
     this.diagnosticsManager.recordToolComplete(
       runId,
       call.id,
@@ -2551,12 +2750,19 @@ export class AgentRuntime implements Agent {
     }
 
     const callArgs = (call.arguments && typeof call.arguments === "object" ? call.arguments : {}) as Record<string, unknown>;
-    const toolResultContent = sanitizeToolResultForContext(result, {
-      maxChars: 16000,
-      source: call.name,
-      path: (callArgs.path || callArgs.filePath || callArgs.targetFile) as string | undefined,
-      command: callArgs.command as string | undefined
-    });
+    const activateOutput =
+      call.name === "activate_skill" && result.success
+        ? (result.output as ActivateSkillOutput | undefined)
+        : undefined;
+    const toolResultContent =
+      typeof activateOutput?.content === "string"
+        ? activateOutput.content
+        : sanitizeToolResultForContext(result, {
+            maxChars: 16000,
+            source: call.name,
+            path: (callArgs.path || callArgs.filePath || callArgs.targetFile) as string | undefined,
+            command: callArgs.command as string | undefined
+          });
 
     this.state.messages.push({
       role: "tool",
@@ -2871,6 +3077,70 @@ export class AgentRuntime implements Agent {
       this.state.status = "cancelled";
       this.activeController.abort();
     }
+  }
+
+  private async runForkedSkill(params: {
+    skill: Skill;
+    task: string;
+    cwd: string;
+    signal?: AbortSignal;
+  }): Promise<string> {
+    const forkRegistry = new DefaultToolRegistry();
+    for (const tool of this.registry.list()) {
+      if (tool.name === "activate_skill") continue;
+      const category = tool.permissionCategory || "read";
+      if (category === "read" || READ_ONLY_PLAYWRIGHT_MCP_TOOLS.has(tool.name)) {
+        forkRegistry.register(tool);
+      }
+    }
+
+    const forkPrompt = [
+      this.systemPrompt,
+      "",
+      formatSkillActivationContent(params.skill)
+    ].join("\n");
+
+    const forkRuntime = new AgentRuntime(this.modelProvider, {
+      systemPrompt: forkPrompt,
+      registry: forkRegistry,
+      permissionManager: this.permissionManager,
+      approvalResolver: this.approvalResolver,
+      projectContext: this.projectContext,
+      policyRegistry: this.policyRegistry,
+      executionMode: "plan",
+      maxTurns: 12,
+      isForkedSkillRun: true,
+      emitRunEvents: false
+    });
+
+    const onAbort = () => {
+      void forkRuntime.cancel({ rollback: false });
+    };
+    if (params.signal) {
+      if (params.signal.aborted) {
+        return "Forked skill execution aborted before start.";
+      }
+      params.signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    const chunks: string[] = [];
+    try {
+      for await (const ev of forkRuntime.run({
+        message: params.task,
+        cwd: params.cwd,
+        executionMode: "plan"
+      })) {
+        if (ev.type === "text") {
+          chunks.push(ev.content);
+        }
+      }
+    } finally {
+      if (params.signal) {
+        params.signal.removeEventListener("abort", onAbort);
+      }
+    }
+
+    return chunks.join("").trim() || "Forked skill completed with no textual output.";
   }
 
   async rollbackLastMutation(

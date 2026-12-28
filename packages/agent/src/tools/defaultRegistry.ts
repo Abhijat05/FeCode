@@ -7,10 +7,22 @@ import { EditFileTool } from "./editFile.js";
 import { ExecuteCommandTool } from "../commands/executeCommandTool.js";
 import { ManageTaskTool } from "../tasks/manageTaskTool.js";
 
-export function createDefaultToolRegistry(): ToolRegistry {
+export interface DefaultToolRegistryOptions {
+  allowedExternalReadDirs?: string[] | (() => string[]);
+}
+
+export function createDefaultToolRegistry(
+  options: DefaultToolRegistryOptions = {}
+): ToolRegistry {
   const registry = new DefaultToolRegistry();
   registry.register(new ListDirectoryTool());
-  registry.register(new ReadFileTool());
+  registry.register(
+    new ReadFileTool(
+      options.allowedExternalReadDirs
+        ? { allowedExternalReadDirs: options.allowedExternalReadDirs }
+        : undefined
+    )
+  );
   registry.register(new SearchFilesTool());
   registry.register(new WriteFileTool());
   registry.register(new EditFileTool());
