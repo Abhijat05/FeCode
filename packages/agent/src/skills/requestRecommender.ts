@@ -164,7 +164,8 @@ function scoreSkill(
   skill: Skill,
   requestTokens: Set<string>,
   projectContext?: ProjectContext,
-  candidatePaths: string[] = []
+  candidatePaths: string[] = [],
+  normalizedRequest: string = ""
 ): number {
   if (skill.disableModelInvocation === true) {
     return 0;
@@ -278,7 +279,16 @@ function scoreSkill(
     score += SCORE_PATH_GLOB_MATCH;
   }
 
-  const hasBackendKeywords = BACKEND_PENALTY_KEYWORDS.some((kw) => requestTokens.has(kw));
+  const isFrontendServerConstruct =
+    /\bserver\s+(?:component|components|action|actions|rendering)\b/i.test(
+      normalizedRequest
+    );
+  const hasBackendKeywords = BACKEND_PENALTY_KEYWORDS.some((kw) => {
+    if (kw === "server") {
+      return requestTokens.has("server") && !isFrontendServerConstruct;
+    }
+    return requestTokens.has(kw);
+  });
   if (hasBackendKeywords) {
     score -= 30;
   }
@@ -290,6 +300,7 @@ function scoreSkill(
 
 export function recommendSkillsFromRequest(options: RecommendSkillsOptions): SkillRecommendation[] {
   const { request, registry, projectContext, activeFiles = [], maxResults = MAX_DEFAULT } = options;
+  const normalizedRequest = normalise(request);
   const requestTokens = tokenize(request);
   const candidatePaths = Array.from(
     new Set([...activeFiles, ...extractCandidatePathsFromRequest(request)])
@@ -298,7 +309,13 @@ export function recommendSkillsFromRequest(options: RecommendSkillsOptions): Ski
   const scored: SkillRecommendation[] = [];
 
   for (const skill of registry.list()) {
-    const score = scoreSkill(skill, requestTokens, projectContext, candidatePaths);
+    const score = scoreSkill(
+      skill,
+      requestTokens,
+      projectContext,
+      candidatePaths,
+      normalizedRequest
+    );
     if (score > 0) {
       scored.push({ skill, score });
     }
