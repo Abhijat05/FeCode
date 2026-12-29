@@ -26,6 +26,8 @@
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [Configuration](#configuration)
+- [Skills & Workspace Rules](#skills--workspace-rules)
+- [MCP Servers](#mcp-servers)
 - [Supported Providers](#supported-providers)
 - [CLI & Slash Commands](#cli--slash-commands)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
@@ -160,8 +162,6 @@ npm run build
 npm link --workspace=apps/cli
 ```
 
-*For detailed platform instructions and environment requirements, see the [Installation Guide](docs/v1/installation.md).*
-
 ---
 
 ## Quick Start
@@ -246,8 +246,6 @@ FeCode will:
 4. Execute inspected steps and stream formatted output.
 5. Provide a verified completion summary with Git change attribution.
 
-*Read the complete [Getting Started Guide](docs/v1/getting-started.md) for deeper workflow examples.*
-
 ---
 
 ## Configuration
@@ -289,6 +287,18 @@ Metadata is kept in `~/.fecode/providers.json` with opaque references (`fecode:p
 
 ---
 
+## Skills & Workspace Rules
+
+FeCode ships with an 18-skill frontend engineering suite loaded progressively using the open Agent Skills specification:
+
+- **Three-Tier Progressive Disclosure:** Only compact skill metadata (`<available_skills>`) sits in the system prompt; the model loads full instructions (`SKILL.md`), `references/`, and helper scripts on demand via `activate_skill`.
+- **Built-In Domains:** UI craft & critique (`frontend-design`, `ui-review` with isolated `context: fork`), modern frameworks (`react`, `nextjs`, `vue`, `svelte`, `typescript-frontend`), styling & layout (`css`, `tailwind`, `responsive-design`, `design-system-components`), quality & verification (`accessibility`, `frontend-performance`, `frontend-debugging`, `frontend-testing`, `frontend-security`, `browser-verification`), and skill authoring (`skill-creator`).
+- **Workspace Custom Skills:** Add reusable project packages under `.fecode/skills/<name>/SKILL.md`, `.agents/skills/<name>/SKILL.md`, or `.claude/skills/<name>/SKILL.md` (with optional `references/` and `scripts/` subdirectories). Workspace skills require explicit startup confirmation or `--trust-skills`.
+- **Scoped Workspace Rules:** Place concise repository conventions and commands in `.fecode/rules/*.md`, `.agents/rules/*.md`, or `AGENTS.md` (with optional `paths:` frontmatter globs). Workspace rules are fenced and gated under the same workspace trust approval as local skills.
+- **Interactive Skill Commands:** Inspect and manage skills inside the TUI with `/skill list`, `/skill inspect <name>`, `/skill activate <name>`, `/skill deactivate <name>`, `/skill validate [path]`, invoke a skill directly with `/<skill-name> [prompt]`, or turn session learnings into skills/rules with `/learn [topic]`.
+
+---
+
 ## MCP Servers
 
 FeCode can connect to external [Model Context Protocol](https://modelcontextprotocol.io) servers and expose their tools to the model alongside its built-in tools. This is file-based configuration — create a `.fecode/mcp.json` in your project (FeCode walks upward from the working directory to find it):
@@ -308,9 +318,31 @@ FeCode can connect to external [Model Context Protocol](https://modelcontextprot
 }
 ```
 
-- `command`/`args`/`env`/`cwd` configure a locally-launched stdio server; `url`/`headers` configure a remote HTTP server.
-- Every MCP tool call requires approval by default, the same as `execute_command` — MCP servers are external processes/services, so FeCode treats their tools as untrusted by default.
-- Run `/mcp` inside the TUI to see which configured servers connected and how many tools each exposed.
+### Live Browser Verification Preset (Playwright MCP)
+
+To give FeCode live DOM snapshots, screenshots, and console/network inspection during `browser-verification` or `ui-review`, configure Microsoft Playwright MCP restricted strictly to local dev servers:
+
+```json
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "@playwright/mcp@latest",
+        "--headless",
+        "--isolated",
+        "--allowed-origins",
+        "http://localhost:*;http://127.0.0.1:*"
+      ]
+    }
+  }
+}
+```
+
+- Every MCP tool call requires explicit approval by default — MCP servers are external processes/services, so FeCode treats their tools as untrusted by default.
+- In `plan` mode (or `context: fork` skill audits), mutating browser actions remain disabled while read-only Playwright inspection tools (`browser_snapshot`, `browser_console_messages`, `browser_network_requests`, `browser_take_screenshot`, `browser_wait_for`) stay gated behind explicit user approval.
+- Without Playwright MCP, `browser-verification` falls back to its bundled zero-dependency server runner (`scripts/with-server.mjs`) when Playwright is installed in the project.
+- Pass `--trust-mcp` to skip the startup MCP confirmation prompt, or run `/mcp` inside the TUI to inspect connected servers.
 - Browse the [official MCP servers list](https://github.com/modelcontextprotocol/servers) for ready-made servers to try.
 
 ---
@@ -350,6 +382,10 @@ Options:
   -v, --version       Display FeCode version
   -h, --help          Display help and command overview
   -r, --resume <id>   Resume an interrupted session or historical run by ID
+  --mode <mode>       Initial execution mode: plan, accept-edits, or auto (default: auto)
+  --trust-mcp         Trust workspace .fecode/mcp.json servers without prompt
+  --trust-skills      Trust workspace .fecode/skills, .agents/skills, .claude/skills, and workspace rules without prompt
+  --preview-spinners  Preview animated TUI activity indicators live
 ```
 
 ### Interactive In-Terminal Slash Commands
@@ -367,6 +403,10 @@ Inside the active FeCode terminal session, type `/` to access built-in commands 
 | `/provider use <id>` | Activate a provider profile |
 | `/provider test [id]` | Test provider connection and model availability |
 | `/provider show [id]` | Display safe profile configuration (credentials redacted) |
+| `/mode [mode]` | View or switch execution mode (`plan`, `accept-edits`, `auto`) |
+| `/skill [subcmd]` | Manage skills (`list`, `inspect <name>`, `activate <name>`, `deactivate <name>`, `validate [path]`) |
+| `/<skill-name> [prompt]` | Activate and optionally invoke any user-invocable skill directly |
+| `/learn [topic]` | Capture a reusable session insight into `.fecode/skills/` or `.fecode/rules/` |
 | `/status` | View active session, selected model, and project context |
 | `/plan [runId]` | Display active task plan or inspect the plan of a previous run |
 | `/replan` | Request plan adaptation or re-evaluation for current task |
@@ -385,8 +425,6 @@ Inside the active FeCode terminal session, type `/` to access built-in commands 
 | `/delete-session <id>` | Delete a saved session from storage |
 | `/clear` | Clear terminal conversation scrollback |
 | `/exit` | Persist current session state and exit FeCode |
-
-*For complete usage documentation, see [CLI Usage](docs/v1/cli-usage.md).*
 
 ---
 
@@ -420,8 +458,6 @@ Every execution creates a durable, sanitized run record on disk:
 - **Sanitized Storage**: Credentials, environment variables, and private auth headers are stripped prior to serialization.
 - **Audit Trails**: Inspect any run using `/run <id>` or view active performance via `/diagnostics`.
 
-*Learn more in the [Diagnostics & Telemetry Guide](docs/v1/diagnostics.md).*
-
 ---
 
 ## Monorepo & Development
@@ -433,10 +469,9 @@ fecode/
 ├── apps/
 │   └── cli/            # Ink / React interactive terminal app (@fecode/cli)
 ├── packages/
-│   ├── agent/          # Agent runtime, planning, checkpoints, recovery (@fecode/agent)
-│   ├── models/         # Model providers (Gemini, OpenAI, Ollama) (@fecode/models)
+│   ├── agent/          # Agent runtime, skills, checkpoints, recovery (@fecode/agent)
+│   ├── models/         # Model providers (Gemini, OpenAI, Ollama, Anthropic, Sarvam) (@fecode/models)
 │   └── shared/         # Common utilities, config loader, logger (@fecode/shared)
-├── docs/v1/            # Comprehensive technical documentation
 └── assets/             # Project visual assets
 ```
 
