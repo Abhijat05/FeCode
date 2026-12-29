@@ -14,6 +14,10 @@ import {
   DefaultSkillRegistry,
   registerBuiltinSkills,
   SkillActivationPolicy,
+  DefaultAgentPolicyRegistry,
+  findWorkspaceRuleCandidates,
+  discoverWorkspaceRules,
+  registerWorkspaceRules,
   DefaultSessionStore,
   DefaultRunHistoryStore,
   DefaultProductRuntime,
@@ -81,15 +85,28 @@ async function promptWorkspaceMcpTrust(
 }
 
 async function promptWorkspaceSkillsTrust(
-  skills: Array<{ name: string; scope: string; path: string }>
+  skills: Array<{ name: string; scope: string; path: string }>,
+  rules: Array<{ name: string; source: string; path: string }> = []
 ): Promise<boolean> {
-  process.stderr.write(
-    `\nWorkspace defines ${skills.length} local skill(s):\n`
-  );
-  for (const s of skills) {
+  if (skills.length > 0) {
     process.stderr.write(
-      `  - ${sanitizeTerminalPreview(s.name)} (${sanitizeTerminalPreview(s.scope)}): ${sanitizeTerminalPreview(s.path)}\n`
+      `\nWorkspace defines ${skills.length} local skill(s):\n`
     );
+    for (const s of skills) {
+      process.stderr.write(
+        `  - ${sanitizeTerminalPreview(s.name)} (${sanitizeTerminalPreview(s.scope)}): ${sanitizeTerminalPreview(s.path)}\n`
+      );
+    }
+  }
+  if (rules.length > 0) {
+    process.stderr.write(
+      `\nWorkspace defines ${rules.length} local rule file(s):\n`
+    );
+    for (const r of rules) {
+      process.stderr.write(
+        `  - ${sanitizeTerminalPreview(r.name)} (${sanitizeTerminalPreview(r.source)}): ${sanitizeTerminalPreview(r.path)}\n`
+      );
+    }
   }
 
   const rl = readline.createInterface({
@@ -100,7 +117,7 @@ async function promptWorkspaceSkillsTrust(
   try {
     const answer = await new Promise<string>((resolve) => {
       rl.question(
-        "Load and trust these workspace skills for this session? [y/N]: ",
+        "Load and trust these workspace skills/rules for this session? [y/N]: ",
         (ans) => resolve(ans)
       );
     });
@@ -202,6 +219,8 @@ Interactive Commands (inside TUI):
   /diagnostics [id]   Show diagnostics and telemetry for active/specified run
   /runs [limit]       List historical runs for current project
   /git                Inspect Git workspace status and modified files
+  /skill [subcmd]     List, inspect, activate, deactivate, or validate skills
+  /learn [topic]      Capture reusable insight as a workspace skill or rule
   /mcp                List configured MCP servers and their connection status
   /clear              Clear conversation turns
   /exit               Exit FeCode`);
@@ -463,15 +482,19 @@ Interactive Commands (inside TUI):
     const activationPolicy = new SkillActivationPolicy();
 
     const workspaceSkillCandidates = await skillLoader.findWorkspaceSkillCandidates(cwd);
+    const workspaceRuleCandidates = await findWorkspaceRuleCandidates(cwd);
     let trustWorkspaceSkills = args.includes("--trust-skills");
     if (
-      workspaceSkillCandidates.length > 0 &&
+      (workspaceSkillCandidates.length > 0 || workspaceRuleCandidates.length > 0) &&
       !trustWorkspaceSkills &&
       process.stdin.isTTY &&
       !process.env.VITEST &&
       !process.env.CI_TEST_MODE
     ) {
-      trustWorkspaceSkills = await promptWorkspaceSkillsTrust(workspaceSkillCandidates);
+      trustWorkspaceSkills = await promptWorkspaceSkillsTrust(
+        workspaceSkillCandidates,
+        workspaceRuleCandidates
+      );
     }
 
     const discovery = await skillLoader.discoverSkillsMultiScope({
@@ -481,7 +504,7 @@ Interactive Commands (inside TUI):
     for (const s of discovery.skills) {
       skillRegistry.register(s);
     }
-    // Preserve built-in TS-only skills (e.g., typescript-frontend) without overriding discovered SKILL.md entries
+    // Preserve built-in TS-only skills without overriding discovered SKILL.md entries
     const fallbackRegistry = new DefaultSkillRegistry();
     registerBuiltinSkills(fallbackRegistry);
     for (const builtin of fallbackRegistry.list()) {
@@ -489,6 +512,13 @@ Interactive Commands (inside TUI):
         skillRegistry.register(builtin);
       }
     }
+
+    const policyRegistry = new DefaultAgentPolicyRegistry();
+    const ruleDiscovery = await discoverWorkspaceRules({
+      cwd,
+      trustWorkspaceRules: trustWorkspaceSkills
+    });
+    registerWorkspaceRules(policyRegistry, ruleDiscovery.policies);
 
     const registry = createDefaultToolRegistry({
       allowedExternalReadDirs: discovery.trustedBaseDirs
@@ -520,6 +550,7 @@ Interactive Commands (inside TUI):
       registry,
       approvalResolver,
       projectContext,
+      policyRegistry,
       skillRegistry,
       activationPolicy,
       skillDisclosureMode: "progressive",
@@ -564,6 +595,8 @@ Interactive Commands (inside TUI):
 
   process.once("exit", restoreTerminal);
 
+  const skillRegistryForUi = agent?.getSkillRegistry();
+
   const app = render(
     <App
       agent={agent}
@@ -581,6 +614,7 @@ Interactive Commands (inside TUI):
       needsOnboarding={needsOnboarding}
       mcpStatus={mcpStatus}
       initialExecutionMode={initialExecutionMode}
+      skillRegistry={skillRegistryForUi}
     />,
     { exitOnCtrlC: false }
   );

@@ -39,11 +39,17 @@ import {
   estimateTokens,
   getNextExecutionMode,
   parseExecutionMode,
-  type ExecutionMode
+  type ExecutionMode,
+  type SkillRegistry
 } from "@fecode/agent";
 import { createModelProvider, type ApprovalRequest, type ModelMessage } from "@fecode/models";
 import { InteractiveApprovalResolver } from "./approvalResolver.js";
 import { filterCommands, type CommandDef } from "./commands.js";
+import {
+  buildDynamicSkillCommands,
+  executeSkillSlashCommand,
+  type SkillCommandAgentHandle
+} from "./skillCommands.js";
 import { processPastedInput, expandPastedTokens } from "./pasteUtils.js";
 import { CLI_VERSION_DISPLAY } from "./version.js";
 import {
@@ -113,6 +119,7 @@ export interface AppProps {
   needsOnboarding?: boolean;
   mcpStatus?: McpRegistrationResult;
   initialExecutionMode?: ExecutionMode;
+  skillRegistry?: SkillRegistry;
 }
 
 export const App: React.FC<AppProps> = ({
@@ -138,8 +145,25 @@ export const App: React.FC<AppProps> = ({
   credentialStore: credentialStoreProp,
   needsOnboarding = false,
   mcpStatus,
-  initialExecutionMode = "auto"
+  initialExecutionMode = "auto",
+  skillRegistry: skillRegistryProp
 }) => {
+  const effectiveSkillRegistry = useMemo(() => {
+    if (skillRegistryProp) return skillRegistryProp;
+    if (
+      agent &&
+      "getSkillRegistry" in agent &&
+      typeof (agent as unknown as SkillCommandAgentHandle).getSkillRegistry === "function"
+    ) {
+      return (agent as unknown as SkillCommandAgentHandle).getSkillRegistry?.();
+    }
+    return undefined;
+  }, [skillRegistryProp, agent]);
+
+  const dynamicSkillCommands = useMemo(
+    () => buildDynamicSkillCommands(effectiveSkillRegistry),
+    [effectiveSkillRegistry]
+  );
   const gitRepo = useMemo(
     () => gitRepoProp || new DefaultGitRepository(),
     [gitRepoProp]
@@ -517,7 +541,7 @@ export const App: React.FC<AppProps> = ({
 
   const commandSuggestions: CommandDef[] =
     activeView === "main" && !isGenerating && !hasModal && query.startsWith("/") && !query.includes(" ")
-      ? filterCommands(query)
+      ? filterCommands(query, dynamicSkillCommands)
       : [];
 
   const paletteHeight = commandSuggestions.length > 0
@@ -2151,6 +2175,8 @@ export const App: React.FC<AppProps> = ({
       return;
     }
 
+    let modelSubmissionText = trimmed;
+
     // Slash command processing
     if (trimmed.startsWith("/")) {
       setQuery("");
@@ -3152,17 +3178,40 @@ export const App: React.FC<AppProps> = ({
         return;
       }
 
-      // Unknown command
-      setTurns((prev) => [
-        ...prev,
-        {
-          id: `cmd-${Date.now()}`,
-          prompt: trimmed,
-          response: `✗ Unknown command: ${cmd}. Type /help for available commands.\n`,
-          status: "done"
+      const skillOutcome = await executeSkillSlashCommand({
+        cmd,
+        arg,
+        cwd,
+        skillRegistry: effectiveSkillRegistry,
+        agent: agent as unknown as SkillCommandAgentHandle | undefined
+      });
+      if (skillOutcome.handled) {
+        if ("response" in skillOutcome) {
+          setTurns((prev) => [
+            ...prev,
+            {
+              id: `cmd-${Date.now()}`,
+              prompt: trimmed,
+              response: skillOutcome.response,
+              status: "done"
+            }
+          ]);
+          return;
         }
-      ]);
-      return;
+        modelSubmissionText = skillOutcome.forwardPrompt;
+      } else {
+        // Unknown command
+        setTurns((prev) => [
+          ...prev,
+          {
+            id: `cmd-${Date.now()}`,
+            prompt: trimmed,
+            response: `✗ Unknown command: ${cmd}. Type /help for available commands.\n`,
+            status: "done"
+          }
+        ]);
+        return;
+      }
     }
 
     // Standard task submission
@@ -3259,7 +3308,7 @@ export const App: React.FC<AppProps> = ({
         throw new Error(configError || "Agent runtime is not initialized.");
       }
 
-      const expandedMessage = expandPastedTokens(trimmed, pastedTextsRef.current);
+      const expandedMessage = expandPastedTokens(modelSubmissionText, pastedTextsRef.current);
 
       setShowAutoModeNotice(false);
       const stream = agent.run({

@@ -21,6 +21,8 @@ export const COMMANDS: CommandDef[] = [
   { command: "/tasks",          category: "Task & Plan",        description: "List session task summaries (/tasks [page])" },
   { command: "/task",           category: "Task & Plan",        description: "View task details by index (/task <index>)" },
   { command: "/git",            category: "Navigation",         description: "Inspect git repository status and branch" },
+  { command: "/skill",          category: "System",             description: "Manage skills (/skill [list|inspect|activate|deactivate|validate])" },
+  { command: "/learn",          category: "System",             description: "Capture a repeatable insight as a skill or rule (/learn [topic])" },
   { command: "/provider",       category: "System",             description: "Manage AI providers and credentials (/provider [list|add|edit|delete|use|test|show])" },
   { command: "/mcp",            category: "Navigation",         description: "List configured MCP servers and their connection status" },
   { command: "/checkpoints",    category: "History & Recovery", description: "List available rollback checkpoints" },
@@ -36,10 +38,21 @@ export const COMMANDS: CommandDef[] = [
  * Returns commands whose command string starts with `prefix`.
  * `prefix` should include the leading `/` e.g. "/he"
  */
-export function filterCommands(prefix: string): CommandDef[] {
+export function filterCommands(
+  prefix: string,
+  extraCommands: CommandDef[] = []
+): CommandDef[] {
   if (!prefix || !prefix.trim().startsWith("/")) return [];
   const lower = prefix.trim().toLowerCase();
-  const matched = COMMANDS.filter((c) => c.command.toLowerCase().startsWith(lower));
+  const seen = new Set<string>();
+  const combined: CommandDef[] = [];
+  for (const item of [...COMMANDS, ...extraCommands]) {
+    const key = item.command.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    combined.push(item);
+  }
+  const matched = combined.filter((c) => c.command.toLowerCase().startsWith(lower));
   return matched.sort((a, b) => {
     const aLower = a.command.toLowerCase();
     const bLower = b.command.toLowerCase();
