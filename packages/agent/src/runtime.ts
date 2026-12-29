@@ -549,6 +549,83 @@ export class AgentRuntime implements Agent {
     return this.registry;
   }
 
+  public getSkillRegistry(): SkillRegistry | undefined {
+    return this.skillRegistry;
+  }
+
+  public getActiveSkills(): string[] {
+    return Array.from(this.sessionActivatedSkills);
+  }
+
+  public activateSkillManually(skillName: string): {
+    ok: boolean;
+    skill?: Skill;
+    alreadyActive?: boolean;
+    error?: string;
+  } {
+    const requested = skillName.trim();
+    if (!requested) {
+      return { ok: false, error: "Skill name is required." };
+    }
+    if (!this.skillRegistry) {
+      return { ok: false, error: "No skill registry configured." };
+    }
+    const skill = this.skillRegistry.get(requested);
+    if (!skill) {
+      return { ok: false, error: `Unknown skill '${requested}'.` };
+    }
+    if (this.sessionActivatedSkills.has(skill.name)) {
+      return { ok: true, skill, alreadyActive: true };
+    }
+
+    this.sessionActivatedSkills.add(skill.name);
+    for (const cap of skill.capabilities ?? []) {
+      this.activeSkillCapabilities.add(cap);
+    }
+
+    this.state.messages.push({
+      role: "user",
+      content: `[Skill manually activated by user: ${skill.name}]\n${formatSkillActivationContent(skill)}`
+    });
+
+    return { ok: true, skill, alreadyActive: false };
+  }
+
+  public deactivateSkill(skillName: string): boolean {
+    const target = skillName.trim();
+    if (!target || !this.sessionActivatedSkills.has(target)) {
+      return false;
+    }
+
+    this.sessionActivatedSkills.delete(target);
+    this.activeSkillCapabilities.clear();
+    for (const remaining of this.sessionActivatedSkills) {
+      const skill = this.skillRegistry?.get(remaining);
+      for (const cap of skill?.capabilities ?? []) {
+        this.activeSkillCapabilities.add(cap);
+      }
+    }
+
+    const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const blockRegex = new RegExp(
+      `<skill_content\\b[^>]*\\bname="${escaped}"[^>]*>[\\s\\S]*?<\\/skill_content>(?:\\s*<skill_resources>[\\s\\S]*?<\\/skill_resources>)?`,
+      "g"
+    );
+
+    this.state.messages = this.state.messages.map((msg) => {
+      if (!msg.content || !msg.content.includes("<skill_content")) {
+        return msg;
+      }
+      const nextContent = msg.content.replace(
+        blockRegex,
+        `[Skill '${target}' deactivated by user]`
+      );
+      return nextContent === msg.content ? msg : { ...msg, content: nextContent };
+    });
+
+    return true;
+  }
+
   public getModelProvider(): ModelProvider {
     return this.modelProvider;
   }

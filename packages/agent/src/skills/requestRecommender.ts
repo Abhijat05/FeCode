@@ -85,8 +85,24 @@ const KEYWORD_BOOST: Array<{ keywords: string[]; skillName: string; bonus: numbe
   { keywords: ["fix", "debug", "broken", "breaks", "break", "error", "bug", "failing", "doesn", "work", "wrong", "crash", "throws", "throwing", "rendering", "render"], skillName: "frontend-debugging", bonus: 15 },
   { keywords: ["accessible", "accessibility", "a11y", "aria", "reader"], skillName: "accessibility", bonus: 15 },
   { keywords: ["slow", "performance", "optimize", "fast", "speed", "bottleneck"], skillName: "frontend-performance", bonus: 15 },
-  { keywords: ["test", "testing", "jest", "vitest", "coverage", "mock"], skillName: "frontend-testing", bonus: 15 }
+  { keywords: ["test", "testing", "jest", "vitest", "coverage", "mock"], skillName: "frontend-testing", bonus: 15 },
+  { keywords: ["playwright", "browser", "screenshot", "screenshots", "snapshot", "localhost", "hydration", "e2e"], skillName: "browser-verification", bonus: 15 },
+  { keywords: ["primitives", "primitive", "variant", "variants", "storybook", "tokens"], skillName: "design-system-components", bonus: 14 },
+  { keywords: ["xss", "csp", "sanitize", "sanitization", "csrf", "cors", "cve", "dangerouslysetinnerhtml"], skillName: "frontend-security", bonus: 15 }
 ];
+
+const CSS_SIGNAL_TOKENS = new Set([
+  "css",
+  "stylesheet",
+  "stylesheets",
+  "scss",
+  "sass",
+  "flexbox",
+  "keyframes",
+  "oklch",
+  "specificity",
+  "cascade"
+]);
 
 const BACKEND_PENALTY_KEYWORDS = [
   "database",
@@ -172,7 +188,18 @@ function scoreSkill(
       )
   );
 
-  if (isFrameworkCategory && !hasNameMention && !isProjectFrameworkMatch && !hasPathMatch) {
+  const hasCssSignal =
+    skill.name === "css" &&
+    !projectContext?.styling?.includes("tailwind") &&
+    [...requestTokens].some((t) => CSS_SIGNAL_TOKENS.has(t));
+
+  if (
+    isFrameworkCategory &&
+    !hasNameMention &&
+    !isProjectFrameworkMatch &&
+    !hasPathMatch &&
+    !hasCssSignal
+  ) {
     return 0;
   }
 

@@ -665,6 +665,7 @@ export * from "./skills/loader.js";
 export * from "./skills/requestRecommender.js";
 export * from "./skills/activation.js";
 export * from "./skills/activateSkillTool.js";
+export * from "./skills/validator.js";
 export * from "./optimization/index.js";
 export * from "./policies/index.js";
 export type {
