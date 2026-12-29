@@ -1,8 +1,25 @@
 ---
 name: ui-review
-description: Structured, non-mutating UI critique and product audit across visual hierarchy, layout, typography, color, components, responsive behavior, interaction states, accessibility, content, and generic AI templates.
+description: >-
+  Structured, non-mutating UI critique and product audit across visual hierarchy,
+  layout, typography, color contrast, component reuse, responsive behavior,
+  interaction states, accessibility, interface copy, and generic AI templates.
+  Use when evaluating or auditing an existing UI without modifying files. Do not
+  use to implement new screens (use frontend-design) or edit layout code directly.
+license: MIT
 category: frontend
 version: 1.0.0
+context: fork
+allowed-tools:
+  - read_file
+  - search_files
+  - list_directory
+  - mcp__playwright__browser_snapshot
+  - mcp__playwright__browser_console_messages
+  - mcp__playwright__browser_network_requests
+  - mcp__playwright__browser_take_screenshot
+metadata:
+  author: fecode
 ---
 
 ## When to use
@@ -67,3 +84,6 @@ version: 1.0.0
 - Why it matters: Creates visual fragmentation against the established design system.
 - Suggested direction: Align summary cards to the shared Card component radius (`8px`).
 ```
+
+## References
+- Review Rubric: references/review-rubric.md (Detailed 10-area review criteria and severity calibration; pair with Playwright read-only snapshots when a live app runs)

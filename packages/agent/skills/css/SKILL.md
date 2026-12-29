@@ -1,8 +1,21 @@
 ---
 name: css
-description: Modern CSS architecture, cascade layers, specificity control, container queries, logical properties, fluid sizing, and modern color functions.
+description: >-
+  Modern CSS architecture, cascade layers (@layer), @property typed variables,
+  specificity control, container queries, logical properties, fluid sizing with
+  clamp(), and oklch()/color-mix()/light-dark() color functions. Use when editing
+  stylesheets or CSS Modules. Do not use for Tailwind utility projects (use tailwind).
+license: MIT
 category: styling
 version: 2.2.0
+paths:
+  - "**/*.css"
+  - "**/*.scss"
+  - "**/*.sass"
+  - "**/*.less"
+  - "**/*.module.css"
+metadata:
+  author: fecode
 ---
 
 ## When to use

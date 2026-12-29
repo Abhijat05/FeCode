@@ -1,8 +1,15 @@
 ---
 name: frontend-performance
-description: Impact-ordered frontend performance optimization and bottleneck diagnosis targeting Core Web Vitals (LCP, INP, CLS), request waterfalls, bundle splitting, hydration, and main-thread rendering.
+description: >-
+  Impact-ordered frontend performance optimization and bottleneck diagnosis targeting
+  Core Web Vitals (LCP <= 2.5s, INP <= 200ms, CLS <= 0.1), request waterfalls,
+  bundle splitting, hydration, and main-thread rendering. Use when diagnosing slow
+  loads, large bundles, interaction jank, or layout shifts. Do not use for non-latency bugs.
+license: MIT
 category: frontend
 version: 2.2.0
+metadata:
+  author: fecode
 ---
 
 ## When to use

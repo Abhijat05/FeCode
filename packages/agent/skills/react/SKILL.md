@@ -1,8 +1,19 @@
 ---
 name: react
-description: React 18 and 19+ component architecture, hooks, state ownership, concurrent primitives, React Compiler awareness, and render bug prevention for React JSX/TSX projects.
+description: >-
+  React 18 and 19+ component architecture, hooks, state ownership, concurrent
+  primitives (ref prop, useActionState, use(), useOptimistic, Activity, useEffectEvent),
+  React Compiler awareness, and render bug prevention. Use when authoring or
+  debugging React components or hooks. Do not use for Next.js routing/caching (use nextjs).
+license: MIT
+compatibility: React 18 and 19+
 category: framework
 version: 2.2.0
+paths:
+  - "**/*.tsx"
+  - "**/*.jsx"
+metadata:
+  author: fecode
 ---
 
 ## When to use
@@ -87,3 +98,6 @@ function ProfileHeader({ firstName, lastName }: { firstName: string; lastName: s
   return <h1>{fullName}</h1>;
 }
 ```
+
+## References
+- React 19+ & Compiler Reference: references/react-19.md (Direct `ref`, `useActionState`, `use()`, `<Activity>`, `useEffectEvent`, React Compiler rules, and RSC patch versions)

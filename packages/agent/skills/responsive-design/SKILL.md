@@ -1,8 +1,16 @@
 ---
 name: responsive-design
-description: Responsive layout engineering and overflow debugging across viewports—covering intrinsic CSS Grid/Flexbox reflow, content-driven breakpoints, fluid typography with clamp(), container queries, mobile navigation, and responsive widgets.
+description: >-
+  Responsive layout engineering and overflow debugging across mobile, tablet,
+  and desktop viewports—covering intrinsic CSS Grid/Flexbox reflow, container
+  queries, fluid typography with clamp(), mobile navigation, and responsive tables.
+  Use when building multi-viewport layouts or fixing horizontal scroll/clipping.
+  Do not use for non-layout logic changes or pure ARIA audits (use accessibility).
+license: MIT
 category: frontend
 version: 1.0.0
+metadata:
+  author: fecode
 ---
 
 ## When to use
@@ -78,3 +86,5 @@ version: 1.0.0
   white-space: nowrap;
 }
 ```
+
+> Pair with `browser-verification` to assert zero horizontal overflow at `375x812` and `1280x800` viewports when live browser tools are available.

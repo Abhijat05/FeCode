@@ -1,8 +1,20 @@
 ---
 name: frontend-testing
-description: Frontend testing strategy and patterns for Vitest, Jest, React Testing Library, MSW, and Playwright E2E—covering resilient accessible locators, async assertions, mocking boundaries, and failure triage.
+description: >-
+  Frontend testing strategy and patterns for Vitest, Jest, React Testing Library,
+  MSW, and Playwright E2E—covering resilient accessible locators, async assertions,
+  network-boundary mocking, storageState, and failure triage. Use when writing or
+  fixing UI test files. Do not use for ad-hoc live browser walkthroughs (use browser-verification).
+license: MIT
 category: testing
 version: 2.2.0
+paths:
+  - "**/*.test.*"
+  - "**/*.spec.*"
+  - "**/playwright.config.*"
+  - "**/vitest.config.*"
+metadata:
+  author: fecode
 ---
 
 ## When to use
@@ -69,3 +81,6 @@ it("shows validation error and disables submit while saving", async () => {
 await page.getByRole("button", { name: /create project/i }).click();
 await expect(page.getByRole("heading", { name: /project dashboard/i })).toBeVisible();
 ```
+
+## References
+- Testing Patterns: references/playwright-msw.md (Accessible role query priority, RTL + MSW boundary setup, and Playwright web-first assertions)

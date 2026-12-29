@@ -1,8 +1,16 @@
 ---
 name: frontend-debugging
-description: Systematic root-cause diagnosis and minimal repair for broken UI rendering, CSS/layout defects, stale state, data mismatches, event failures, and runtime console errors.
+description: >-
+  Systematic root-cause diagnosis and minimal repair for broken UI rendering,
+  CSS/layout defects, stale state, data mismatches, event failures, hydration
+  warnings, and runtime console errors. Use when UI breaks, crashes, or renders
+  stale state. Do not use for greenfield UI creation (use frontend-design) or
+  non-mutating holistic audits (use ui-review).
+license: MIT
 category: frontend
 version: 1.0.0
+metadata:
+  author: fecode
 ---
 
 ## When to use
@@ -66,3 +74,6 @@ Right: Inspect `.container` children -> flex item lacks `min-width: 0`, blocking
 Symptom: Profile header still shows old name after update.
 Check in order: (1) API/mutation response payload, (2) cache/store invalidation, (3) component re-render trigger vs. prop copied into `useState` instead of derived during render.
 ```
+
+## References
+- CSS & Hydration Traps: references/css-layout-traps.md (Flex/Grid `min-width: 0`, `position: sticky`, stacking contexts, and SSR hydration mismatches; activate `browser-verification` for live console/network captures)

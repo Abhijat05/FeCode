@@ -1,8 +1,21 @@
 ---
 name: svelte
-description: Svelte 4 and Svelte 5 runes ($state, $derived, $effect, $props, $bindable), snippets, .svelte.ts shared state modules, and SvelteKit boundaries.
+description: >-
+  Svelte 4 and Svelte 5 runes ($state, $derived, $effect, $props, $bindable),
+  snippets, .svelte.ts shared state modules, $state.raw/$state.snapshot, and
+  SvelteKit boundaries. Use when editing .svelte components, .svelte.ts modules,
+  or SvelteKit routes. Do not use for React, Vue, or non-Svelte projects.
+license: MIT
+compatibility: Svelte 4, Svelte 5, and SvelteKit
 category: framework
 version: 2.2.0
+paths:
+  - "**/*.svelte"
+  - "**/*.svelte.ts"
+  - "**/*.svelte.js"
+  - "svelte.config.*"
+metadata:
+  author: fecode
 ---
 
 ## When to use
@@ -75,3 +88,6 @@ export function increment() {
   counter.count += 1;
 }
 ```
+
+## References
+- Svelte 4 -> Svelte 5 Migration & Trap Reference: references/svelte-5-migration.md (Rune equivalents, `.svelte.ts` exports, `$state.snapshot`, and `npx sv check`)

@@ -1,8 +1,24 @@
 ---
 name: tailwind
-description: Tailwind CSS v3 and v4 utility styling, CSS-first @theme tokens, @custom-variant dark mode, v4 utility renames, responsive spacing, and interactive state modifiers.
+description: >-
+  Tailwind CSS v3 and v4 utility styling, CSS-first @theme tokens,
+  @custom-variant dark mode, v4 utility renames, responsive spacing, and interactive
+  state modifiers. Use whenever styling with Tailwind utility classes or editing
+  Tailwind config/CSS entrypoints. Do not use for non-Tailwind CSS projects (use css).
+license: MIT
+compatibility: Tailwind CSS v3 and v4
 category: styling
 version: 2.2.0
+paths:
+  - "tailwind.config.*"
+  - "postcss.config.*"
+  - "**/*.css"
+  - "**/*.tsx"
+  - "**/*.jsx"
+  - "**/*.vue"
+  - "**/*.svelte"
+metadata:
+  author: fecode
 ---
 
 ## When to use
@@ -68,3 +84,6 @@ const TONE_CLASSES: Record<"info" | "danger", string> = {
   danger: "bg-red-50 text-red-900 border-red-200"
 };
 ```
+
+## References
+- Tailwind v3 vs v4 Migration Matrix: references/v4-migration.md (CSS-first `@theme`, `@custom-variant dark`, and utility renames)

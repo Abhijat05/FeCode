@@ -1,8 +1,17 @@
 ---
 name: frontend-design
-description: Product-specific UI design methodology covering visual direction, 2-pass planning and anti-slop critique, typographic hierarchy, semantic color systems, spatial composition, interaction states, purposeful motion, and interface microcopy.
+description: >-
+  Craft product-specific visual interfaces covering visual direction, 2-pass planning
+  and anti-slop critique, typographic hierarchy, semantic color systems, spatial composition,
+  interaction states, purposeful motion, and interface microcopy. Use when creating new UI
+  pages/components, redesigning interfaces, or visually polishing UI from requirements.
+  Do not use for responsive overflow debugging (use responsive-design), code-only UI critiques
+  (use ui-review), WCAG ARIA audits (use accessibility), or backend work.
+license: MIT
 category: frontend
 version: 2.0.0
+metadata:
+  author: fecode
 ---
 
 ## When to use
@@ -81,3 +90,6 @@ Better:
 // Inspect existing Card primitive and match its radius, surface token, and padding scale
 <Card className="p-6">...</Card>
 ```
+
+## References
+- Visual Directions: references/visual-directions.md (Palette, typography, and layout recipes across product aesthetics; pair with `browser-verification` after implementing UI)

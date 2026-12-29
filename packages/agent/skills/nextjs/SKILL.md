@@ -1,8 +1,22 @@
 ---
 name: nextjs
-description: Next.js App Router and Pages Router architecture, Next.js 14/15/16 caching and 'use cache', async request APIs, RSC boundaries, Server Actions, and Route Handlers.
+description: >-
+  Next.js App Router and Pages Router architecture covering Next.js 14/15/16
+  caching and 'use cache', async request APIs, RSC boundaries, Server Action
+  authorization, Route Handlers, and Suspense streaming. Use when editing app/,
+  pages/, or next.config.*. Do not use for generic React state unrelated to Next.js (use react).
+license: MIT
+compatibility: Next.js 14, 15, and 16
 category: framework
 version: 2.2.0
+paths:
+  - "app/**"
+  - "src/app/**"
+  - "pages/**"
+  - "src/pages/**"
+  - "next.config.*"
+metadata:
+  author: fecode
 ---
 
 ## When to use
@@ -101,3 +115,6 @@ export async function updateTitleAction(rawInput: unknown) {
   return updateOwnedItem(session.userId, input.id, input.title);
 }
 ```
+
+## References
+- Caching Matrix: references/caching-v15-v16.md (Next 14 vs 15 vs 16 caching defaults, async request APIs, `'use cache'`, and `browser-verification` after route/UI edits)

@@ -1,8 +1,16 @@
 ---
 name: accessibility
-description: Web accessibility engineering covering native semantic HTML, ARIA widget contracts, keyboard navigation, focus management, form error associations, contrast, and reduced motion.
+description: >-
+  Web accessibility engineering covering native semantic HTML, ARIA widget
+  contracts, keyboard navigation, focus management, modal focus restoration,
+  form error associations, WCAG AA contrast, and reduced motion. Use when
+  building or auditing interactive controls, keyboard flows, landmarks, or contrast.
+  Do not use for purely visual aesthetic changes unrelated to usability (use frontend-design).
+license: MIT
 category: accessibility
 version: 2.2.0
+metadata:
+  author: fecode
 ---
 
 ## When to use
@@ -76,3 +84,6 @@ version: 2.2.0
   <CloseIcon aria-hidden="true" />
 </button>
 ```
+
+## References
+- ARIA Widget Contracts: references/aria-widgets.md (Keyboard and ARIA role requirements for dialogs, tabs, menus, disclosures, live regions, and forms)

@@ -1,8 +1,19 @@
 ---
 name: vue
-description: Vue 3 and 3.5+ <script setup> Composition API, Reactive Props Destructure, ref vs reactive reactivity safety, defineModel, composables, and Options API patterns.
+description: >-
+  Vue 3 and 3.5+ <script setup> Composition API, Reactive Props Destructure,
+  ref vs reactive reactivity safety, defineModel, composables, and Options API
+  patterns. Use when authoring or debugging .vue Single File Components or Nuxt
+  apps. Do not use for React, Svelte, or plain backend code.
+license: MIT
+compatibility: Vue 3 and 3.5+ / Nuxt
 category: framework
 version: 2.2.0
+paths:
+  - "**/*.vue"
+  - "nuxt.config.*"
+metadata:
+  author: fecode
 ---
 
 ## When to use
@@ -66,3 +77,6 @@ watch(
 );
 </script>
 ```
+
+## References
+- Vue 3.5+ Reactivity Patterns: references/vue-patterns.md (Reactive Props Destructure, `ref` vs `reactive`, `defineModel`, and `onWatcherCleanup`)
