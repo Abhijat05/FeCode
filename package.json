@@ -17,6 +17,7 @@
     "coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
+    "skills:check": "npm run build --workspace=packages/shared && npm run build --workspace=packages/models && npm run build --workspace=packages/agent && node scripts/ci/check-skills.mjs",
     "release:check": "node scripts/ci/check-release-integrity.mjs --check-bundle"
   },
   "devDependencies": {

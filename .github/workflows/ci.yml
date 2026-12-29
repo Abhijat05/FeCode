@@ -7,7 +7,8 @@ on:
       - master
     paths-ignore:
       - 'docs/**'
-      - '**/*.md'
+      - '*.md'
+      - 'apps/cli/README.md'
       - '.vscode/**'
   pull_request:
     branches:
@@ -15,7 +16,8 @@ on:
       - master
     paths-ignore:
       - 'docs/**'
-      - '**/*.md'
+      - '*.md'
+      - 'apps/cli/README.md'
       - '.vscode/**'
   workflow_dispatch:
 
@@ -51,6 +53,9 @@ jobs:
 
       - name: Run lint
         run: npm run lint
+
+      - name: Validate skill packages & evals
+        run: npm run skills:check && npx vitest run packages/agent/src/skills/evals/
 
   test:
     name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
