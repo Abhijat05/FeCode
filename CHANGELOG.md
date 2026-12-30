@@ -4,6 +4,30 @@ All notable changes to FeCode are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.3] - 2026-12-30
+
+### Added
+- **Skills Architecture, 18-Skill Portfolio & Progressive Disclosure**:
+  - Added open Agent Skills frontmatter support (`description: >-`, `license`, `compatibility`, `metadata`, `paths`, `allowed-tools`, `disable-model-invocation`, `user-invocable`, `context: fork`) and full markdown body preservation (`rawBody`) in `parseSkillMarkdown()`.
+  - Added three-tier progressive disclosure with compact `<available_skills>` catalog hints, on-demand `activate_skill`, active `<skill_content>` compaction preservation, isolated read-only `context: fork` execution, and trust-gated multi-scope discovery (`.fecode/skills`, `.agents/skills`, `.claude/skills`, ancestors, user home, built-in) enabled via `--trust-skills` or startup confirmation.
+  - Upgraded all 13 existing `SKILL.md` skills for current framework releases (Next.js 14/15/16 `'use cache'` & async request APIs, Tailwind v4 `@theme` & `@custom-variant dark` / renamed utilities, React 19+ & React Compiler, Svelte 5 runes & `.svelte.ts` rules, Vue 3.5+ Reactive Props Destructure, modern CSS) with 10 curated `references/*.md` files.
+  - Promoted `typescript-frontend` to canonical `SKILL.md` and added `browser-verification` (with zero-dependency `scripts/with-server.mjs`), `design-system-components`, `frontend-security`, and `skill-creator`.
+  - Added scoped workspace rules discovery (`.fecode/rules/*.md`, `.agents/rules/*.md`, `AGENTS.md`), skill validation (`validateSkillCollection` / `npm run skills:check`), trigger precision evals & capability benchmarks, and CLI `/skill`, `/<skill-name>`, and `/learn` commands.
+- **Execution Modes (`Shift+Tab` & `--mode`)**:
+  - Added `Plan` (read-only), `Accept Edits`, and `Auto` execution modes across models, agent runtime, and CLI TUI, including approval-gated read-only Playwright MCP inspection support in `plan` mode.
+
+### Improved
+- **TUI Polish & Narrow-Viewport Resilience**:
+  - Added `Ctrl+O` tool detail expand toggle, output/timeline scrolling, rail alignment, diff scroll bars, and narrow-terminal wrapping across `ApprovalPrompt`, `DiagnosticsView`, `WorkspaceStatus`, `PlanView`, `ProviderManagementView`, `ResumeView`, `RunHistoryView`, `RiskNotice`, `CurrentStepView`, `ThinkingIndicator`, and `RecoveryView`.
+- **Agent Efficiency & Verification Discipline** *(includes v1.2.3-rc.1 improvements)*:
+  - Isolated read-only Git inspection from `verificationAttempts`, added deterministic final synthesis turns at `maxTurns`, added `git_inspect` / `code_inspect` fast paths, split static prompt cache prefixes, added cross-turn tool deduplication, and resolved `Server Component` / `Server Action` skill routing false penalties.
+
+### Security & Dependencies
+- Eliminated `ComSpec` / `cmd.exe` shell spawning in `browser-verification/scripts/with-server.mjs` and replaced polynomial ReDoS patterns in `requestRecommender.ts`, `validator.ts`, `runtime.ts`, `ignoreUtils.ts`, and `editing/validator.ts`.
+- Hardened skill resource reading (`allowedExternalReadDirs` symlink containment), skill capability/script risk non-downgrade across `dispatchToolCall` and `ExecutionHandoffManager`, and `DefaultCommandPolicy` / `NodeCommandExecutor`.
+
+---
+
 ## [1.2.3-rc.1] - 2026-12-25
 
 ### Performance & Agent Efficiency
