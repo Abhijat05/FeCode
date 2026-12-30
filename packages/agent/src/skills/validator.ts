@@ -47,9 +47,56 @@ export interface SkillCollectionValidationResult {
   catalogChars: number;
 }
 
+function isBoundaryIdentChar(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95
+  );
+}
+
+function isResourcePathChar(code: number): boolean {
+  return (
+    isBoundaryIdentChar(code) ||
+    code === 46 || // .
+    code === 45 || // -
+    code === 47 // /
+  );
+}
+
 function extractRelativeResourceLinks(body: string): string[] {
-  const matches = body.match(/\b(?:references|scripts|assets)\/[A-Za-z0-9._/-]+\b/g);
-  return matches ? Array.from(new Set(matches)) : [];
+  const found = new Set<string>();
+  const prefixes = ["references/", "scripts/", "assets/"];
+
+  for (const prefix of prefixes) {
+    let searchFrom = 0;
+    while (searchFrom < body.length) {
+      const idx = body.indexOf(prefix, searchFrom);
+      if (idx === -1) break;
+
+      const prevCode = idx > 0 ? body.charCodeAt(idx - 1) : -1;
+      if (prevCode !== -1 && (isBoundaryIdentChar(prevCode) || prevCode === 47)) {
+        searchFrom = idx + prefix.length;
+        continue;
+      }
+
+      let end = idx + prefix.length;
+      while (end < body.length && isResourcePathChar(body.charCodeAt(end))) {
+        end++;
+      }
+      while (end > idx + prefix.length && (body[end - 1] === "." || body[end - 1] === "/")) {
+        end--;
+      }
+
+      if (end > idx + prefix.length) {
+        found.add(body.slice(idx, end));
+      }
+      searchFrom = end;
+    }
+  }
+
+  return Array.from(found);
 }
 
 /**

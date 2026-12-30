@@ -208,25 +208,86 @@ const READ_ONLY_PLAYWRIGHT_MCP_TOOLS = new Set([
 function extractActiveSkillsFromMessages(messages: ModelMessage[]): string[] {
   const names: string[] = [];
   const seen = new Set<string>();
-  const tagRegex = /<skill_content\b([^>]*)>/g;
 
   for (const msg of messages) {
     if (!msg.content || !msg.content.includes("<skill_content")) continue;
-    tagRegex.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = tagRegex.exec(msg.content)) !== null) {
-      const attrs = match[1] || "";
-      if (attrs.includes('status="already_active"')) continue;
-      const nameMatch = attrs.match(/\bname="([^"]+)"/);
-      const skillName = nameMatch?.[1];
-      if (skillName && !seen.has(skillName)) {
-        seen.add(skillName);
-        names.push(skillName);
+    let searchFrom = 0;
+    while (searchFrom < msg.content.length) {
+      const startIdx = msg.content.indexOf("<skill_content", searchFrom);
+      if (startIdx === -1) break;
+      const openEndIdx = msg.content.indexOf(">", startIdx);
+      if (openEndIdx === -1) break;
+
+      const openTag = msg.content.slice(startIdx, openEndIdx + 1);
+      if (!openTag.includes('status="already_active"')) {
+        const nameAttr = 'name="';
+        const attrIdx = openTag.indexOf(nameAttr);
+        if (attrIdx !== -1) {
+          const valStart = attrIdx + nameAttr.length;
+          const valEnd = openTag.indexOf('"', valStart);
+          const skillName = valEnd !== -1 ? openTag.slice(valStart, valEnd) : undefined;
+          if (skillName && !seen.has(skillName)) {
+            seen.add(skillName);
+            names.push(skillName);
+          }
+        }
       }
+      searchFrom = openEndIdx + 1;
     }
   }
 
   return names;
+}
+
+function stripSkillContentBlocks(content: string, skillName: string): string {
+  let out = "";
+  let cursor = 0;
+  const openNeedle = "<skill_content";
+  const closeSkill = "</skill_content>";
+  const openRes = "<skill_resources>";
+  const closeRes = "</skill_resources>";
+  const targetAttr = `name="${skillName}"`;
+
+  while (cursor < content.length) {
+    const startIdx = content.indexOf(openNeedle, cursor);
+    if (startIdx === -1) {
+      out += content.slice(cursor);
+      break;
+    }
+    const openEndIdx = content.indexOf(">", startIdx);
+    if (openEndIdx === -1) {
+      out += content.slice(cursor);
+      break;
+    }
+
+    const openTag = content.slice(startIdx, openEndIdx + 1);
+    const closeIdx = content.indexOf(closeSkill, openEndIdx + 1);
+    if (closeIdx === -1 || !openTag.includes(targetAttr)) {
+      out += content.slice(cursor, openEndIdx + 1);
+      cursor = openEndIdx + 1;
+      continue;
+    }
+
+    out += content.slice(cursor, startIdx);
+    out += `[Skill '${skillName}' deactivated by user]`;
+    let afterBlock = closeIdx + closeSkill.length;
+
+    // Also strip immediately following <skill_resources>...</skill_resources> if present
+    let trimmedAfter = afterBlock;
+    while (trimmedAfter < content.length && /\s/.test(content[trimmedAfter]!)) {
+      trimmedAfter++;
+    }
+    if (content.startsWith(openRes, trimmedAfter)) {
+      const resCloseIdx = content.indexOf(closeRes, trimmedAfter + openRes.length);
+      if (resCloseIdx !== -1) {
+        afterBlock = resCloseIdx + closeRes.length;
+      }
+    }
+
+    cursor = afterBlock;
+  }
+
+  return out;
 }
 
 function detectSkillScriptCommand(
@@ -606,20 +667,11 @@ export class AgentRuntime implements Agent {
       }
     }
 
-    const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const blockRegex = new RegExp(
-      `<skill_content\\b[^>]*\\bname="${escaped}"[^>]*>[\\s\\S]*?<\\/skill_content>(?:\\s*<skill_resources>[\\s\\S]*?<\\/skill_resources>)?`,
-      "g"
-    );
-
     this.state.messages = this.state.messages.map((msg) => {
       if (!msg.content || !msg.content.includes("<skill_content")) {
         return msg;
       }
-      const nextContent = msg.content.replace(
-        blockRegex,
-        `[Skill '${target}' deactivated by user]`
-      );
+      const nextContent = stripSkillContentBlocks(msg.content, target);
       return nextContent === msg.content ? msg : { ...msg, content: nextContent };
     });
 

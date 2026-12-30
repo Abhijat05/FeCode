@@ -9,7 +9,7 @@ import { AgentRuntime } from "../runtime.js";
 import { createDefaultToolRegistry } from "../tools/defaultRegistry.js";
 import { SkillLoader } from "./loader.js";
 import { DefaultSkillRegistry } from "./registry.js";
-import { recommendSkillsFromRequest } from "./requestRecommender.js";
+import { recommendSkillsFromRequest, matchesSkillPathGlob } from "./requestRecommender.js";
 import { validateSkillCollection, validateSkillFile } from "./validator.js";
 
 const EXPECTED_18_SKILLS = [
@@ -225,6 +225,32 @@ Read references/does-not-exist.md before editing.
       });
     });
     expect(stillOpen).toBe(false);
+
+    // 5. Resolves and executes npm shell-free without ComSpec/cmd.exe
+    const npmPort = await getFreePort();
+    const envWithoutComSpec = { ...process.env };
+    delete envWithoutComSpec.ComSpec;
+    delete envWithoutComSpec.COMSPEC;
+    const npmRes = spawnSync(
+      process.execPath,
+      [
+        scriptPath,
+        "--port",
+        String(npmPort),
+        "--timeout",
+        "10000",
+        "--server",
+        process.execPath,
+        "-e",
+        `require("node:http").createServer((_, r) => r.end("ok")).listen(${npmPort}, "127.0.0.1")`,
+        "--",
+        "npm",
+        "--version"
+      ],
+      { encoding: "utf8", env: envWithoutComSpec }
+    );
+    expect(npmRes.status).toBe(0);
+    expect(npmRes.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
   });
 
   it("supports AgentRuntime manual activation and deactivation while keeping message history valid", async () => {
@@ -293,5 +319,13 @@ Read references/does-not-exist.md before editing.
       registry
     });
     expect(cssRecs.map((r) => r.skill.name)).toContain("css");
+
+    // Pathological ReDoS inputs complete in linear time (<50ms)
+    const startMs = Date.now();
+    const evilInput = `src/${"-".repeat(50000)} file ${"a/".repeat(200)}b`;
+    recommendSkillsFromRequest({ request: evilInput, registry });
+    expect(matchesSkillPathGlob("src/a/b/c/d/e/f.ts", `${"**/".repeat(30)}*.ts`)).toBe(true);
+    expect(matchesSkillPathGlob("src/a/b/c/d/e/f.txt", `${"**/".repeat(30)}*.ts`)).toBe(false);
+    expect(Date.now() - startMs).toBeLessThan(200);
   });
 });

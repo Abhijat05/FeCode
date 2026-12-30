@@ -16,47 +16,69 @@ export interface RecommendSkillsOptions {
 
 const MAX_DEFAULT = 3;
 
-export function matchesSkillPathGlob(filePath: string, pattern: string): boolean {
-  const normPath = filePath.replace(/\\/g, "/").replace(/^\.\//, "").trim();
-  const normPattern = pattern.replace(/\\/g, "/").replace(/^\.\//, "").trim();
-  if (!normPath || !normPattern) return false;
+function matchGlobSegment(text: string, pat: string): boolean {
+  let ti = 0;
+  let pi = 0;
+  let starIdx = -1;
+  let matchIdx = 0;
 
-  // Convert glob safely in linear pass without backtracking traps
-  let regexStr = "^";
-  let i = 0;
-  while (i < normPattern.length) {
-    const ch = normPattern[i];
-    if (ch === "*") {
-      if (normPattern[i + 1] === "*") {
-        if (normPattern[i + 2] === "/") {
-          regexStr += "(?:.*/)?";
-          i += 3;
-          continue;
-        }
-        regexStr += ".*";
-        i += 2;
-        continue;
-      }
-      regexStr += "[^/]*";
-      i += 1;
-    } else if (ch === "?") {
-      regexStr += "[^/]";
-      i += 1;
-    } else if (/[.+^${}()|[\]\\]/.test(ch)) {
-      regexStr += `\\${ch}`;
-      i += 1;
+  while (ti < text.length) {
+    if (pi < pat.length && (pat[pi] === "?" || pat[pi] === text[ti])) {
+      ti++;
+      pi++;
+    } else if (pi < pat.length && pat[pi] === "*") {
+      starIdx = pi;
+      matchIdx = ti;
+      pi++;
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1;
+      matchIdx++;
+      ti = matchIdx;
     } else {
-      regexStr += ch;
-      i += 1;
+      return false;
     }
   }
-  regexStr += "$";
 
-  try {
-    return new RegExp(regexStr, "i").test(normPath);
-  } catch {
-    return false;
+  while (pi < pat.length && pat[pi] === "*") {
+    pi++;
   }
+  return pi === pat.length;
+}
+
+export function matchesSkillPathGlob(filePath: string, pattern: string): boolean {
+  const normPath = filePath.replace(/\\/g, "/").replace(/^\.\//, "").trim().toLowerCase();
+  const normPattern = pattern.replace(/\\/g, "/").replace(/^\.\//, "").trim().toLowerCase();
+  if (!normPath || !normPattern) return false;
+
+  const pathSegs = normPath.split("/");
+  const patSegs = normPattern.split("/");
+
+  let si = 0;
+  let pi = 0;
+  let starSegIdx = -1;
+  let matchSegIdx = 0;
+
+  while (si < pathSegs.length) {
+    if (pi < patSegs.length && patSegs[pi] === "**") {
+      starSegIdx = pi;
+      matchSegIdx = si;
+      pi++;
+    } else if (pi < patSegs.length && matchGlobSegment(pathSegs[si]!, patSegs[pi]!)) {
+      si++;
+      pi++;
+    } else if (starSegIdx !== -1) {
+      pi = starSegIdx + 1;
+      matchSegIdx++;
+      si = matchSegIdx;
+    } else {
+      return false;
+    }
+  }
+
+  while (pi < patSegs.length && patSegs[pi] === "**") {
+    pi++;
+  }
+  return pi === patSegs.length;
 }
 
 // ─── Normalisation ────────────────────────────────────────────────────────────
@@ -71,9 +93,57 @@ function tokenize(text: string): Set<string> {
   return new Set(normalise(text).split(" ").filter((t) => t.length > 0));
 }
 
+const LEADING_PATH_WRAPPERS = new Set(["'", '"', "`", "(", "{", "<"]);
+const TRAILING_PATH_WRAPPERS = new Set(["'", '"', "`", ")", "}", ">", ",", ".", ":", ";", "!", "?"]);
+
+function isSafeCandidatePathChar(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 95 || // _
+    code === 46 || // .
+    code === 45 || // -
+    code === 42 || // *
+    code === 47 || // /
+    code === 91 || // [
+    code === 93 // ]
+  );
+}
+
 function extractCandidatePathsFromRequest(request: string): string[] {
-  const matches = request.match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.*-]+)+/g);
-  return matches ? matches.map((m) => m.replace(/\\/g, "/")) : [];
+  const candidates: string[] = [];
+  const rawTokens = request.split(/\s+/);
+
+  for (const raw of rawTokens) {
+    const normalized = raw.replace(/\\/g, "/");
+    let start = 0;
+    let end = normalized.length;
+    while (start < end && LEADING_PATH_WRAPPERS.has(normalized[start]!)) {
+      start++;
+    }
+    while (end > start && TRAILING_PATH_WRAPPERS.has(normalized[end - 1]!)) {
+      end--;
+    }
+    if (end - start < 3) continue;
+
+    const token = normalized.slice(start, end);
+    const slashIdx = token.indexOf("/");
+    if (slashIdx <= 0 || slashIdx >= token.length - 1) continue;
+
+    let valid = true;
+    for (let i = 0; i < token.length; i++) {
+      if (!isSafeCandidatePathChar(token.charCodeAt(i))) {
+        valid = false;
+        break;
+      }
+    }
+    if (valid) {
+      candidates.push(token);
+    }
+  }
+
+  return candidates;
 }
 
 // ─── Strong-signal keyword tables ─────────────────────────────────────────────

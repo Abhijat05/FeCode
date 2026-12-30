@@ -20,7 +20,6 @@ const MAX_LOG_CHARS = 16384;
 const POLL_INTERVAL_MS = 150;
 const CONNECT_TIMEOUT_MS = 350;
 const DEFAULT_TIMEOUT_MS = 30000;
-const UNSAFE_CMD_METACHARS = /[&|;<>^\r\n`]/;
 
 function printHelp() {
   const help = [
@@ -77,13 +76,78 @@ function hasWorkspaceShadow(executable, cwd) {
   });
 }
 
+function resolveBundledNpmCli(executable) {
+  const lower = executable.toLowerCase();
+  if (lower !== "npm" && lower !== "npx") return null;
+
+  const nodeDir = path.dirname(process.execPath);
+  const candidates = [
+    path.join(nodeDir, "node_modules", "npm", "bin", `${lower}-cli.js`),
+    path.resolve(nodeDir, "..", "lib", "node_modules", "npm", "bin", `${lower}-cli.js`)
+  ];
+
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    } catch {
+      // Continue searching standard Node layout
+    }
+  }
+  return null;
+}
+
+function resolveBatchPackageJs(resolvedBatchPath, rawExec) {
+  const baseName = path.basename(rawExec, path.extname(rawExec)).toLowerCase();
+  const batchDir = path.dirname(resolvedBatchPath);
+  const nodeDir = path.dirname(process.execPath);
+
+  const pkgDirs = [
+    path.join(batchDir, "node_modules", baseName),
+    path.join(nodeDir, "node_modules", baseName)
+  ];
+
+  for (const pkgDir of pkgDirs) {
+    const pkgJsonPath = path.join(pkgDir, "package.json");
+    try {
+      if (!fs.statSync(pkgJsonPath).isFile()) continue;
+      const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
+      const relBin =
+        typeof pkg.bin === "string"
+          ? pkg.bin
+          : pkg.bin && typeof pkg.bin === "object"
+            ? pkg.bin[baseName] || Object.values(pkg.bin)[0]
+            : undefined;
+      if (typeof relBin !== "string") continue;
+      const candidate = path.resolve(pkgDir, relBin);
+      if (
+        isSubpathOrSame(safeRealpath(pkgDir), safeRealpath(candidate)) &&
+        /\.(?:js|cjs|mjs)$/i.test(candidate) &&
+        fs.statSync(candidate).isFile()
+      ) {
+        return candidate;
+      }
+    } catch {
+      // Continue checking candidates
+    }
+  }
+
+  return null;
+}
+
 function resolveTrustedExecutable(executable, cwd) {
   if (path.isAbsolute(executable) || executable.includes("/") || executable.includes("\\")) {
-    return executable;
+    return { command: executable, prependArgs: [] };
   }
 
   if (executable.toLowerCase() === "node") {
-    return process.execPath;
+    return { command: process.execPath, prependArgs: [] };
+  }
+
+  const npmCli = resolveBundledNpmCli(executable);
+  if (npmCli) {
+    return { command: process.execPath, prependArgs: [npmCli] };
   }
 
   const canonicalCwd = safeRealpath(cwd);
@@ -101,7 +165,7 @@ function resolveTrustedExecutable(executable, cwd) {
     process.platform === "win32" &&
     ["npm", "npx", "pnpm", "yarn", "bun"].includes(executable.toLowerCase());
   const orderedExts = isBatchAlias
-    ? [".CMD", ".EXE", ".BAT", ".COM", ...pathExts.filter((e) => ![".CMD", ".EXE", ".BAT", ".COM"].includes(e.toUpperCase()))]
+    ? [".EXE", ".CMD", ".BAT", ".COM", ...pathExts.filter((e) => ![".EXE", ".CMD", ".BAT", ".COM"].includes(e.toUpperCase()))]
     : pathExts;
 
   for (const rawEntry of pathEntries) {
@@ -120,7 +184,7 @@ function resolveTrustedExecutable(executable, cwd) {
       const candidate = path.join(trimmed, fileName);
       try {
         if (fs.statSync(candidate).isFile()) {
-          return candidate;
+          return { command: candidate, prependArgs: [] };
         }
       } catch {
         // Continue PATH search
@@ -135,7 +199,7 @@ function resolveTrustedExecutable(executable, cwd) {
     );
   }
 
-  return executable;
+  return { command: executable, prependArgs: [] };
 }
 
 function spawnSafe(tokens, cwd) {
@@ -144,27 +208,22 @@ function spawnSafe(tokens, cwd) {
     throw new Error("Command token list cannot be empty.");
   }
 
-  const resolvedExec = resolveTrustedExecutable(rawExec, cwd);
-  const isWinBatch =
-    process.platform === "win32" && /\.(?:cmd|bat)$/i.test(resolvedExec);
+  const resolved = resolveTrustedExecutable(rawExec, cwd);
+  let targetExec = resolved.command;
+  let spawnArgs = [...resolved.prependArgs, ...args];
 
-  if (isWinBatch) {
-    for (const tok of [resolvedExec, ...args]) {
-      if (UNSAFE_CMD_METACHARS.test(tok)) {
-        throw new Error(`Unsafe shell metacharacter rejected in Windows batch argument: ${tok}`);
-      }
+  if (process.platform === "win32" && /\.(?:cmd|bat)$/i.test(targetExec)) {
+    const jsEntry = resolveBatchPackageJs(targetExec, rawExec);
+    if (!jsEntry) {
+      throw new Error(
+        `Refusing to invoke Windows batch file '${targetExec}' through a shell; pass a native executable, 'node', 'npm', or 'npx' directly.`
+      );
     }
-    const comspec = process.env.ComSpec || process.env.COMSPEC || "cmd.exe";
-    return spawn(comspec, ["/d", "/c", resolvedExec, ...args], {
-      cwd,
-      env: process.env,
-      shell: false,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"]
-    });
+    targetExec = process.execPath;
+    spawnArgs = [jsEntry, ...args];
   }
 
-  return spawn(resolvedExec, args, {
+  return spawn(targetExec, spawnArgs, {
     cwd,
     env: process.env,
     shell: false,
