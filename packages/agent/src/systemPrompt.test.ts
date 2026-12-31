@@ -18,7 +18,9 @@ describe("DEFAULT_SYSTEM_PROMPT", () => {
 
   it("documents the isDaemon flag and manage_task background tool", () => {
     expect(DEFAULT_SYSTEM_PROMPT).toContain("isDaemon");
+    expect(DEFAULT_SYSTEM_PROMPT).toContain("timeoutMs");
     expect(DEFAULT_SYSTEM_PROMPT).toContain("manage_task");
+    expect(DEFAULT_SYSTEM_PROMPT).toContain("wait");
     expect(DEFAULT_SYSTEM_PROMPT).toContain("send_input");
     expect(DEFAULT_SYSTEM_PROMPT).toContain("kill");
     expect(DEFAULT_SYSTEM_PROMPT).toMatch(/task ID/);
