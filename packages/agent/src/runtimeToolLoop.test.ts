@@ -879,5 +879,103 @@ describe("AgentRuntime Tool Loop", () => {
       expect(blockedKill.result.error?.code).toBe("REPEATED_CALL_LOOP");
     }
   });
+
+  it("provides expanded turn budgets for multi-step verify/implement runs and default verification attempts above 3", async () => {
+    const registry = new DefaultToolRegistry();
+    registry.register(new MockEchoTool());
+
+    // 1. Direct implement task (no planning required) should run past 30 turns (up to 50)
+    const implProvider = new MockToolModelProvider();
+    let implTurn = 0;
+    implProvider.generateFn = async function* () {
+      implTurn++;
+      if (implTurn <= 35) {
+        yield {
+          type: "tool_call",
+          call: { id: `impl-${implTurn}`, name: "echo", arguments: { message: `step-${implTurn}` } }
+        };
+      } else {
+        yield { type: "text_delta", content: "Implemented and verified in 35 turns." };
+      }
+      yield { type: "completed" };
+    };
+
+    const implRuntime = new AgentRuntime(implProvider, { registry });
+    const implEvents: AgentEvent[] = [];
+    for await (const ev of implRuntime.run({
+      message: "Create src/App.tsx",
+      cwd: process.cwd()
+    })) {
+      implEvents.push(ev);
+    }
+    expect(implTurn).toBe(36);
+    expect(implEvents.some((e) => e.type === "done")).toBe(true);
+
+    // 2. Verify task should run past 20 turns (up to 40)
+    const verifyProvider = new MockToolModelProvider();
+    let verifyTurn = 0;
+    verifyProvider.generateFn = async function* () {
+      verifyTurn++;
+      if (verifyTurn <= 25) {
+        yield {
+          type: "tool_call",
+          call: { id: `v-${verifyTurn}`, name: "echo", arguments: { message: `check-${verifyTurn}` } }
+        };
+      } else {
+        yield { type: "text_delta", content: "Completed 25 verification steps." };
+      }
+      yield { type: "completed" };
+    };
+
+    const verifyRuntime = new AgentRuntime(verifyProvider, { registry });
+    const verifyEvents: AgentEvent[] = [];
+    for await (const ev of verifyRuntime.run({
+      message: "Run tests and verify build",
+      cwd: process.cwd()
+    })) {
+      verifyEvents.push(ev);
+    }
+    expect(verifyTurn).toBe(26);
+    expect(verifyEvents.some((e) => e.type === "done")).toBe(true);
+
+    // 3. Default maxVerificationAttempts allows at least 5 verification retries (halts on 6th)
+    const mockExecutor = new MockCommandExecutor();
+    mockExecutor.defaultResult = { stdout: "", stderr: "Failed", exitCode: 1 };
+    const verifyCapRegistry = new DefaultToolRegistry();
+    verifyCapRegistry.register(new ExecuteCommandTool(mockExecutor));
+
+    const capProvider = new MockToolModelProvider();
+    let capTurn = 0;
+    capProvider.generateFn = async function* (req: ModelRequest) {
+      capTurn++;
+      if (capTurn <= 6 && req.tools && req.tools.length > 0) {
+        yield {
+          type: "tool_call",
+          call: {
+            id: `cmd-${capTurn}`,
+            name: "execute_command",
+            arguments: { command: `npm test -- --run check-${capTurn}` }
+          }
+        };
+      } else {
+        yield { type: "text_delta", content: "Halted after 6 attempts." };
+      }
+      yield { type: "completed" };
+    };
+
+    const capRuntime = new AgentRuntime(capProvider, {
+      registry: verifyCapRegistry,
+      approvalResolver: new AutoApproveResolver()
+    });
+    const capEvents: AgentEvent[] = [];
+    for await (const ev of capRuntime.run({
+      message: "Run verification suite",
+      cwd: process.cwd()
+    })) {
+      capEvents.push(ev);
+    }
+    expect(capRuntime.getState().verificationAttempts).toBe(6);
+    expect(capEvents.some((e) => e.type === "done")).toBe(true);
+  });
 });
 

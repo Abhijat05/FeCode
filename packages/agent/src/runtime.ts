@@ -446,10 +446,10 @@ export class AgentRuntime implements Agent {
     this.permissionManager =
       options.permissionManager || new DefaultPermissionManager();
     this.approvalResolver = options.approvalResolver;
-    this.maxVerificationAttempts = options.maxVerificationAttempts ?? 3;
+    this.maxVerificationAttempts = options.maxVerificationAttempts ?? 6;
     this.maxIdenticalToolCalls = options.maxIdenticalToolCalls ?? 3;
     this.hasExplicitMaxTurns = options.maxTurns !== undefined;
-    this.maxTurns = options.maxTurns ?? 50;
+    this.maxTurns = options.maxTurns ?? 60;
     this.eagerToolDispatch =
       options.eagerToolDispatch ??
       (process.env.FE_EAGER_TOOL_DISPATCH === "true");
@@ -2262,10 +2262,11 @@ export class AgentRuntime implements Agent {
         return Math.min(this.maxTurns, 12);
       case "code_inspect":
       case "explore":
+        return Math.min(this.maxTurns, 24);
       case "verify":
-        return Math.min(this.maxTurns, 20);
+        return Math.min(this.maxTurns, 40);
       case "implement":
-        return decision.requiresPlanning ? this.maxTurns : Math.min(this.maxTurns, 30);
+        return decision.requiresPlanning ? this.maxTurns : Math.min(this.maxTurns, 50);
       default:
         return this.maxTurns;
     }
