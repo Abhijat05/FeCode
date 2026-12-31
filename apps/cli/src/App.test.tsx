@@ -3829,12 +3829,12 @@ describe("CLI App Component", () => {
   });
 
   describe("StatusBar Token Telemetry", () => {
-    it("renders active context telemetry from agent.getState().messages when idle", async () => {
+    it("does not render context token telemetry in StatusBar", async () => {
       const mockAgent = new MockAgent();
       mockAgent.getState = () => ({
         messages: [
           { role: "user", content: "Inspect codebase" },
-          { role: "tool", content: "A".repeat(40000) } // ~10,000 tokens
+          { role: "tool", content: "A".repeat(40000) }
         ]
       });
 
@@ -3842,8 +3842,8 @@ describe("CLI App Component", () => {
       await delay(50);
 
       const frame = lastFrame() ?? "";
-      expect(frame).toContain("tokens");
-      expect(frame).toMatch(/10\.0k\/128k tokens/);
+      expect(frame).not.toMatch(/\/128k tokens/);
+      expect(frame).not.toMatch(/\(\d+%\)/);
     });
   });
 

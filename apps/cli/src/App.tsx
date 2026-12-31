@@ -36,7 +36,6 @@ import {
   type StoredProviderProfile,
   type CredentialStore,
   type McpRegistrationResult,
-  estimateTokens,
   getNextExecutionMode,
   parseExecutionMode,
   type ExecutionMode,
@@ -76,8 +75,6 @@ import {
   HelpView,
   WelcomeView,
   ProviderManagementView,
-  getModelContextLimit,
-  estimateMessagesTokens,
   resolveActivityState,
   type ToolCallRecord
 } from "./ui/index.js";
@@ -761,32 +758,6 @@ export const App: React.FC<AppProps> = ({
   }, []);
 
   const [activeTokenCount, setActiveTokenCount] = useState<number | undefined>(undefined);
-
-  const contextWindowLimit = useMemo(
-    () => getModelContextLimit(currentModelName || modelName, currentProviderName || providerName),
-    [currentModelName, modelName, currentProviderName, providerName]
-  );
-
-  const estimatedSessionTokens = useMemo(() => {
-    const agentMessages = (
-      agent as { getState?: () => { messages?: ModelMessage[] } }
-    )?.getState?.()?.messages;
-
-    let total = 0;
-    if (agentMessages && agentMessages.length > 0) {
-      total = estimateMessagesTokens(agentMessages);
-    } else {
-      total = turns.reduce(
-        (acc, t) => acc + estimateTokens(t.prompt || "") + estimateTokens(t.response || ""),
-        0
-      );
-      if (isGenerating && activeTokenCount) {
-        total += activeTokenCount;
-      }
-    }
-
-    return total;
-  }, [turns, isGenerating, activeTokenCount, agent]);
 
   // Track active execution elapsed time for Header
   useEffect(() => {
@@ -4290,11 +4261,6 @@ export const App: React.FC<AppProps> = ({
           activeStepTitle={activeStepTitle}
           activeView={activeView}
           activity={liveActivity}
-          tokenTelemetry={{
-            currentTokens: estimatedSessionTokens,
-            contextLimit: contextWindowLimit,
-            isGenerating
-          }}
           isReconciliation={Boolean(pendingPlanBlocked?.reconciliationResult)}
           recoveryMode={
             pendingRecoveryContinuation

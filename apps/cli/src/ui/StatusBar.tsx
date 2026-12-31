@@ -7,13 +7,6 @@ import {
 } from "./spinnerUtils.js";
 import { ActivitySprite } from "./ThinkingIndicator.js";
 import { symbols } from "./symbols.js";
-import { formatTokenTelemetry } from "./telemetryUtils.js";
-
-export interface TokenTelemetryProps {
-  currentTokens: number;
-  contextLimit: number;
-  isGenerating?: boolean;
-}
 
 export interface StatusBarProps {
   status?: string;
@@ -30,7 +23,6 @@ export interface StatusBarProps {
   activeView?: string;
   columns?: number;
   exitPending?: boolean;
-  tokenTelemetry?: TokenTelemetryProps;
   activity?: ActivityState;
 }
 
@@ -56,16 +48,11 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   activeView = "main",
   columns: explicitColumns,
   exitPending = false,
-  tokenTelemetry,
   activity
 }) => {
   const { stdout } = useStdout();
   const terminalColumns = explicitColumns ?? stdout?.columns ?? 80;
   const layout = getTerminalLayout(terminalColumns);
-
-  const telemetry = tokenTelemetry
-    ? formatTokenTelemetry(tokenTelemetry.currentTokens, tokenTelemetry.contextLimit, layout)
-    : null;
 
   const isAnimating =
     !hasModal &&
@@ -341,14 +328,6 @@ export const StatusBar: React.FC<StatusBarProps> = ({
     >
       <Box flexShrink={1} flexDirection="row" alignItems="center">
         <Box flexShrink={1}>{renderStatusText()}</Box>
-        {telemetry && telemetry.text ? (
-          <Box marginLeft={2} flexShrink={0}>
-            <Text color="gray">{symbols.rail} </Text>
-            <Text color={telemetry.color} bold={telemetry.percent >= 85}>
-              {telemetry.text}
-            </Text>
-          </Box>
-        ) : null}
       </Box>
       <Box flexShrink={0}>{renderShortcuts()}</Box>
     </Box>

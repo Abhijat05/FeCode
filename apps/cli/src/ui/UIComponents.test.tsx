@@ -625,19 +625,13 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("! Blocked at Step 3/3: Deploy");
   });
 
-  it("renders StatusBar with token telemetry pill when provided", () => {
+  it("renders StatusBar without context token telemetry", () => {
     const { lastFrame } = render(
-      <StatusBar
-        status="idle"
-        columns={100}
-        tokenTelemetry={{
-          currentTokens: 14200,
-          contextLimit: 128000
-        }}
-      />
+      <StatusBar status="idle" columns={100} />
     );
     const frame = lastFrame() ?? "";
-    expect(frame).toContain("14.2k/128k tokens (11%)");
+    expect(frame).toContain("Ready for task");
+    expect(frame).not.toContain("tokens");
   });
 
   it("renders AppShell containing header, body, and footer slots", () => {
@@ -2260,26 +2254,6 @@ describe("getRiskColor & telemetry cues", () => {
     expect(getRiskColor("low")).toBe("green");
     expect(getRiskColor("normal")).toBe("cyan");
     expect(getRiskColor(undefined)).toBe("cyan");
-  });
-
-  it("renders non-color warning and critical prefixes in StatusBar token telemetry", () => {
-    const warnFrame = render(
-      <StatusBar
-        status="idle"
-        isGenerating={false}
-        tokenTelemetry={{ currentTokens: 70_000, contextLimit: 100_000 }}
-      />
-    ).lastFrame() ?? "";
-    expect(warnFrame).toContain("⚠ 70.0k/100k tokens (70%)");
-
-    const critFrame = render(
-      <StatusBar
-        status="idle"
-        isGenerating={false}
-        tokenTelemetry={{ currentTokens: 90_000, contextLimit: 100_000 }}
-      />
-    ).lastFrame() ?? "";
-    expect(critFrame).toContain("! 90.0k/100k tokens (90%)");
   });
 
   it("formats large token counts compactly in ThinkingIndicator", () => {
