@@ -790,5 +790,94 @@ describe("AgentRuntime Tool Loop", () => {
     expect(captured[0].systemPrefixSplit?.dynamicSuffix).toContain("Execution Strategy Guidance");
     expect(captured[0].reasoningEffort).toBe("low");
   });
+
+  it("allows repeated manage_task status/wait polling beyond maxIdenticalToolCalls while still guarding mutating actions", async () => {
+    let statusPolls = 0;
+    const registry = new DefaultToolRegistry();
+    registry.register({
+      name: "manage_task",
+      description: "Manage tasks",
+      permissionCategory: "execute",
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: { type: "string" },
+          taskId: { type: "string" }
+        },
+        required: ["action"]
+      },
+      execute: async (args: unknown) => {
+        const typed = (args || {}) as { action?: string; taskId?: string };
+        if (typed.action === "status") {
+          statusPolls++;
+          const completed = statusPolls >= 5;
+          return {
+            success: true,
+            output: {
+              completed,
+              task: { id: typed.taskId, status: completed ? "exited" : "running" }
+            }
+          };
+        }
+        return { success: true, output: { action: typed.action } };
+      }
+    });
+
+    const provider = new MockToolModelProvider();
+    let turn = 0;
+    provider.generateFn = async function* () {
+      turn++;
+      if (turn <= 5) {
+        yield {
+          type: "tool_call",
+          call: {
+            id: `poll-${turn}`,
+            name: "manage_task",
+            arguments: { action: "status", taskId: "task-1" }
+          }
+        };
+      } else if (turn <= 8) {
+        // 3rd identical kill exceeds maxIdenticalToolCalls=2
+        yield {
+          type: "tool_call",
+          call: {
+            id: `kill-${turn}`,
+            name: "manage_task",
+            arguments: { action: "kill", taskId: "task-1" }
+          }
+        };
+      } else {
+        yield { type: "text_delta", content: "Finished polling task." };
+      }
+      yield { type: "completed" };
+    };
+
+    const runtime = new AgentRuntime(provider, {
+      registry,
+      approvalResolver: new AutoApproveResolver(),
+      maxIdenticalToolCalls: 2
+    });
+
+    const events: AgentEvent[] = [];
+    for await (const ev of runtime.run({ message: "Poll background task", cwd: process.cwd() })) {
+      events.push(ev);
+    }
+
+    expect(statusPolls).toBe(5);
+    for (let i = 1; i <= 5; i++) {
+      const pollEv = events.find((e) => e.type === "tool_result" && e.callId === `poll-${i}`);
+      expect(pollEv?.type).toBe("tool_result");
+      if (pollEv?.type === "tool_result") {
+        expect(pollEv.result.success).toBe(true);
+      }
+    }
+
+    const blockedKill = events.find((e) => e.type === "tool_result" && e.callId === "kill-8");
+    expect(blockedKill?.type).toBe("tool_result");
+    if (blockedKill?.type === "tool_result") {
+      expect(blockedKill.result.success).toBe(false);
+      expect(blockedKill.result.error?.code).toBe("REPEATED_CALL_LOOP");
+    }
+  });
 });
 

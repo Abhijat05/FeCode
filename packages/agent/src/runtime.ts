@@ -2389,6 +2389,19 @@ export class AgentRuntime implements Agent {
     };
 
     const callKey = canonicalizeToolCallKey(normalizedCall.name, normalizedCall.arguments);
+    const manageTaskAction =
+      normalizedCall.name === "manage_task"
+        ? ((normalizedCall.arguments || {}) as { action?: string }).action
+        : undefined;
+    const isTaskPollingTool =
+      normalizedCall.name === "manage_task" &&
+      (manageTaskAction === "status" ||
+        manageTaskAction === "wait" ||
+        manageTaskAction === "list");
+    const maxIdenticalCallsForTool = isTaskPollingTool
+      ? Math.max(this.maxIdenticalToolCalls, 20)
+      : this.maxIdenticalToolCalls;
+
     if (this.lastToolCallKey === callKey) {
       this.consecutiveToolCallCount++;
     } else {
@@ -2425,8 +2438,8 @@ export class AgentRuntime implements Agent {
         }
       };
     } else if (
-      this.consecutiveToolCallCount > this.maxIdenticalToolCalls ||
-      nextRunCallCount > this.maxIdenticalToolCalls
+      this.consecutiveToolCallCount > maxIdenticalCallsForTool ||
+      nextRunCallCount > maxIdenticalCallsForTool
     ) {
       result = {
         success: false,
