@@ -519,7 +519,7 @@ describe("Phase 5AD: Modular UI Components", () => {
       <StatusBar status="idle" isGenerating={false} columns={100} />
     );
     const frame = lastFrame() ?? "";
-    expect(frame).toContain("○ Ready for task");
+    expect(frame).not.toContain("Ready for task");
     expect(frame).toContain("ctrl+c exit · /plan · /runs · /debug · ? help");
   });
 
@@ -528,7 +528,7 @@ describe("Phase 5AD: Modular UI Components", () => {
       <StatusBar status="idle" isGenerating={false} columns={80} />
     );
     const frame = lastFrame() ?? "";
-    expect(frame).toContain("○ Ready for task");
+    expect(frame).not.toContain("Ready for task");
     expect(frame).toContain("ctrl+c exit · /plan · /runs · /debug · ? help");
   });
 
@@ -537,7 +537,7 @@ describe("Phase 5AD: Modular UI Components", () => {
       <StatusBar status="idle" isGenerating={false} columns={60} />
     );
     const frame = lastFrame() ?? "";
-    expect(frame).toContain("○ Ready for task");
+    expect(frame).not.toContain("Ready for task");
     expect(frame).toContain("ctrl+c exit · ? help");
     expect(frame).not.toContain("/runs");
   });
@@ -550,7 +550,8 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).not.toContain("┌");
     expect(frame).not.toContain("└");
     expect(frame).not.toContain("│");
-    expect(frame).toContain("○ Ready for task");
+    expect(frame).not.toContain("Ready for task");
+    expect(frame).toContain("ctrl+c exit");
   });
 
   it("renders StatusBar with spinner in executing and active states", () => {
@@ -625,13 +626,14 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("! Blocked at Step 3/3: Deploy");
   });
 
-  it("renders StatusBar without context token telemetry", () => {
+  it("renders StatusBar without context token telemetry or idle status label", () => {
     const { lastFrame } = render(
       <StatusBar status="idle" columns={100} />
     );
     const frame = lastFrame() ?? "";
-    expect(frame).toContain("Ready for task");
+    expect(frame).not.toContain("Ready for task");
     expect(frame).not.toContain("tokens");
+    expect(frame).toContain("ctrl+c exit");
   });
 
   it("renders AppShell containing header, body, and footer slots", () => {
@@ -647,7 +649,8 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("FeCode");
     expect(frame).toContain("fecode");
     expect(frame).toContain("Available Commands:");
-    expect(frame).toContain("○ Ready for task");
+    expect(frame).toContain("ctrl+c exit");
+    expect(frame).not.toContain("○ Ready for task");
   });
 
   it("renders TaskInput with custom label and disabled indicator", () => {

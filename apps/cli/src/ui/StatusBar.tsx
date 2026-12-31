@@ -148,7 +148,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         return <Text color="gray">{symbols.cancelled} Task cancelled</Text>;
       case "idle":
       default:
-        return <Text color="gray">{symbols.circle} Ready for task</Text>;
+        return null;
     }
   };
 
@@ -318,6 +318,8 @@ export const StatusBar: React.FC<StatusBarProps> = ({
     );
   };
 
+  const statusText = renderStatusText();
+
   return (
     <Box
       flexDirection="row"
@@ -327,7 +329,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       marginBottom={0}
     >
       <Box flexShrink={1} flexDirection="row" alignItems="center">
-        <Box flexShrink={1}>{renderStatusText()}</Box>
+        {statusText ? <Box flexShrink={1}>{statusText}</Box> : null}
       </Box>
       <Box flexShrink={0}>{renderShortcuts()}</Box>
     </Box>

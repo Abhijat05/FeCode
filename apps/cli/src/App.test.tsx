@@ -917,7 +917,8 @@ describe("CLI App Component", () => {
 
     frame = lastFrame() ?? "";
     expect(frame).not.toContain("Git executable not available");
-    expect(frame).toContain("Ready for task");
+    expect(frame).not.toContain("Ready for task");
+    expect(frame).toContain("ctrl+c exit");
   });
 
   it("handles /checkpoints and /checkpoint commands", async () => {
