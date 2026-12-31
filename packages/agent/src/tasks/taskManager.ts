@@ -26,7 +26,31 @@ export interface TaskRecord {
   logFile: string;
   bytesLogged?: number;
   lastOutputAt?: number;
+  port?: number;
   error?: string;
+}
+
+const URL_PORT_REGEX =
+  /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]|\[0:0:0:0:0:0:0:1\]):(\d{2,5})\b/i;
+const PHRASE_PORT_REGEX =
+  /(?:listening(?:\s+on)?(?:\s+port)?|started(?:\s+server)?\s+on(?:\s+[^:\n]+:)?|running(?:\s+at)?\s+[^:\n]+:|port[:\s]+)(\d{2,5})\b/i;
+const SGR_ANSI_REGEX = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+
+export function detectListeningPort(rawLine: string): number | undefined {
+  const cleanLine = sanitizeCommandOutput(rawLine).text.replace(SGR_ANSI_REGEX, "").trim();
+  if (!cleanLine || /\b(?:ECONNREFUSED|EADDRINUSE|already in use)\b/i.test(cleanLine)) {
+    return undefined;
+  }
+
+  const urlMatch = URL_PORT_REGEX.exec(cleanLine);
+  const candidate = urlMatch?.[1] ?? PHRASE_PORT_REGEX.exec(cleanLine)?.[1];
+  if (!candidate) return undefined;
+
+  const port = Number(candidate);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return undefined;
+  }
+  return port;
 }
 
 export interface WaitTaskResult {
@@ -61,6 +85,7 @@ export class TaskManager {
   private readonly ringBuffers = new Map<string, string[]>();
   private readonly logStreams = new Map<string, fs.WriteStream>();
   private readonly waiters = new Map<string, Set<() => void>>();
+  private readonly changeListeners = new Set<() => void>();
   private readonly logDir: string;
   private readonly policy: CommandPolicy;
   private readonly maxRingBufferLines: number;
@@ -192,19 +217,31 @@ export class TaskManager {
 
     this.tasks.set(taskId, record);
     this.processes.set(taskId, child);
+    this.notifyChangeListeners();
 
     const appendToBuffer = (data: Buffer | string) => {
       const text = data.toString();
       record.bytesLogged = (record.bytesLogged ?? 0) + Buffer.byteLength(text, "utf8");
       record.lastOutputAt = Date.now();
       const lines = text.split(/\r?\n/);
+      let portUpdated = false;
       for (const line of lines) {
         if (line) {
           ringBuffer.push(line);
           if (ringBuffer.length > this.maxRingBufferLines) {
             ringBuffer.shift();
           }
+          if (record.status === "running" && record.port === undefined) {
+            const detected = detectListeningPort(line);
+            if (detected !== undefined) {
+              record.port = detected;
+              portUpdated = true;
+            }
+          }
         }
+      }
+      if (portUpdated) {
+        this.notifyChangeListeners();
       }
     };
 
@@ -248,6 +285,7 @@ export class TaskManager {
         }
       }
       this.notifyWaiters(taskId);
+      this.notifyChangeListeners();
     });
 
     child.on("close", (code: number | null) => {
@@ -264,6 +302,7 @@ export class TaskManager {
         }
       }
       this.notifyWaiters(taskId);
+      this.notifyChangeListeners();
     });
 
     if (options.signal) {
@@ -365,6 +404,33 @@ export class TaskManager {
     });
   }
 
+  public subscribe(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
+  }
+
+  public listRunning(): TaskRecord[] {
+    const running: TaskRecord[] = [];
+    for (const task of this.tasks.values()) {
+      if (task.status === "running") {
+        running.push({ ...task });
+      }
+    }
+    return running;
+  }
+
+  private notifyChangeListeners(): void {
+    for (const listener of this.changeListeners) {
+      try {
+        listener();
+      } catch {
+        // Ignore subscriber errors
+      }
+    }
+  }
+
   public list(): TaskRecord[] {
     return Array.from(this.tasks.values());
   }
@@ -447,6 +513,7 @@ export class TaskManager {
     task.status = "killed";
     task.endedAt = Date.now();
     this.notifyWaiters(taskId);
+    this.notifyChangeListeners();
 
     const stream = this.logStreams.get(taskId);
     if (stream && !stream.destroyed) {
@@ -478,11 +545,16 @@ export class TaskManager {
         // Ignore
       }
     }
+    let changed = false;
     for (const task of this.tasks.values()) {
       if (task.status === "running") {
         task.status = "killed";
         task.endedAt = Date.now();
+        changed = true;
       }
+    }
+    if (changed) {
+      this.notifyChangeListeners();
     }
   }
 
@@ -503,11 +575,16 @@ export class TaskManager {
         }
       }
     }
+    let changed = false;
     for (const task of this.tasks.values()) {
       if (task.status === "running") {
         task.status = "killed";
         task.endedAt = Date.now();
+        changed = true;
       }
+    }
+    if (changed) {
+      this.notifyChangeListeners();
     }
   }
 }

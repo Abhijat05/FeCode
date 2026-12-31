@@ -678,6 +678,18 @@ export {
   completeTaskStep as completeLegacyTaskStep,
   failTaskStep
 } from "./tasks/taskPlan.js";
+export {
+  TaskManager,
+  getGlobalTaskManager,
+  detectListeningPort,
+  type BackgroundTaskStatus,
+  type TaskRecord,
+  type WaitTaskResult,
+  type TaskManagerOptions,
+  type SendInputResult,
+  type KillTaskResult
+} from "./tasks/taskManager.js";
+export { ManageTaskTool } from "./tasks/manageTaskTool.js";
 export * from "./exploration/index.js";
 export * from "./context/index.js";
 export * from "./editing/index.js";

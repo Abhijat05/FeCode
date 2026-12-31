@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
-import { TaskManager } from "./taskManager.js";
+import { TaskManager, detectListeningPort } from "./taskManager.js";
 
 describe("TaskManager", () => {
   let tempDir: string;
@@ -205,5 +205,35 @@ describe("TaskManager", () => {
     expect(abortedWait.aborted).toBe(true);
     expect(abortedWait.timedOut).toBe(false);
     expect(taskManager.get(record.id)?.status).toBe("running");
+  });
+
+  it("detects listening ports from ANSI-colored stdout and notifies subscribers on lifecycle updates", async () => {
+    expect(detectListeningPort("\u001b[32m➜  Local:\u001b[39m http://localhost:\u001b[1m5173\u001b[22m/")).toBe(5173);
+    expect(detectListeningPort("Server listening on port 8080")).toBe(8080);
+    expect(detectListeningPort("Error: listen EADDRINUSE: address already in use 127.0.0.1:5173")).toBeUndefined();
+
+    let notifications = 0;
+    const unsubscribe = taskManager.subscribe(() => {
+      notifications++;
+    });
+
+    try {
+      const record = await taskManager.spawn(
+        'node -e "console.log(\'Local: http://localhost:4173/\'); setInterval(() => {}, 1000);"',
+        { cwd: tempDir }
+      );
+
+      await new Promise((r) => setTimeout(r, 350));
+      const running = taskManager.listRunning();
+      expect(running).toHaveLength(1);
+      expect(running[0].id).toBe(record.id);
+      expect(running[0].port).toBe(4173);
+      expect(notifications).toBeGreaterThanOrEqual(2);
+
+      await taskManager.kill(record.id);
+      expect(taskManager.listRunning()).toHaveLength(0);
+    } finally {
+      unsubscribe();
+    }
   });
 });
