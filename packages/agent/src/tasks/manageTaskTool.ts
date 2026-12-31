@@ -6,10 +6,11 @@ import {
 } from "./taskManager.js";
 
 export interface ManageTaskInput {
-  action: "list" | "status" | "send_input" | "kill";
+  action: "list" | "status" | "wait" | "send_input" | "kill";
   taskId?: string;
   input?: string;
   lines?: number;
+  timeoutMs?: number;
 }
 
 export interface ManageTaskOutput {
@@ -17,6 +18,10 @@ export interface ManageTaskOutput {
   task?: TaskRecord;
   output?: string;
   message?: string;
+  completed?: boolean;
+  timedOut?: boolean;
+  elapsedMs?: number;
+  bytesLogged?: number;
 }
 
 export class ManageTaskTool
@@ -24,20 +29,20 @@ export class ManageTaskTool
   public readonly name = "manage_task";
   public readonly permissionCategory = "execute";
   public readonly description =
-    "Manage background daemon tasks. Use this tool to list running tasks, check status and tail output logs, send input to stdin, or terminate running background processes.";
+    "Manage background daemon tasks. Use 'list' to view all tasks, 'status' to check state and tail recent output logs, 'wait' to block until a running task exits or timeoutMs elapses (up to 300000ms), 'send_input' to write to stdin, or 'kill' to stop a background process tree.";
   public readonly inputSchema = {
     type: "object",
     properties: {
       action: {
         type: "string",
-        enum: ["list", "status", "send_input", "kill"],
+        enum: ["list", "status", "wait", "send_input", "kill"],
         description:
-          "The action to perform: 'list' (list all tasks), 'status' (check status and tail recent output), 'send_input' (send input to stdin), or 'kill' (terminate process tree)."
+          "The action to perform: 'list', 'status', 'wait' (block until task finishes or timeoutMs elapses), 'send_input', or 'kill'."
       },
       taskId: {
         type: "string",
         description:
-          "The ID of the task to manage (e.g. 'task-1'). Required for 'status', 'send_input', and 'kill'."
+          "The ID of the task to manage (e.g. 'task-1'). Required for 'status', 'wait', 'send_input', and 'kill'."
       },
       input: {
         type: "string",
@@ -47,7 +52,12 @@ export class ManageTaskTool
       lines: {
         type: "number",
         description:
-          "Number of recent log lines to retrieve when action is 'status'. Defaults to 100."
+          "Number of recent log lines to retrieve when action is 'status' or 'wait'. Defaults to 100."
+      },
+      timeoutMs: {
+        type: "number",
+        description:
+          "Maximum milliseconds to wait when action is 'wait' (default: 30000, max: 300000 / 5 minutes)."
       }
     },
     required: ["action"]
@@ -61,7 +71,7 @@ export class ManageTaskTool
 
   async execute(
     input: ManageTaskInput,
-    _context: ToolContext
+    context: ToolContext
   ): Promise<ToolResult<ManageTaskOutput>> {
     if (!input || !input.action) {
       return {
@@ -73,7 +83,7 @@ export class ManageTaskTool
       };
     }
 
-    const validActions = new Set(["list", "status", "send_input", "kill"]);
+    const validActions = new Set(["list", "status", "wait", "send_input", "kill"]);
     if (!validActions.has(input.action)) {
       return {
         success: false,
@@ -117,11 +127,76 @@ export class ManageTaskTool
       }
 
       const output = this.taskManager.getTailOutput(taskId, input.lines ?? 100);
+      const elapsedMs = (task.endedAt ?? Date.now()) - task.startedAt;
+      const bytesLogged = task.bytesLogged ?? 0;
+      const message =
+        task.status === "running"
+          ? `Task '${task.id}' is still running (elapsed: ${elapsedMs}ms, bytesLogged: ${bytesLogged}).${output ? "" : " No stdout/stderr lines emitted yet; use action='wait' to wait for completion without tight polling."}`
+          : `Task '${task.id}' finished with status '${task.status}' (exitCode: ${String(task.exitCode)}, elapsed: ${elapsedMs}ms, bytesLogged: ${bytesLogged}).`;
       return {
         success: true,
         output: {
           task,
-          output
+          output,
+          completed: task.status !== "running",
+          elapsedMs,
+          bytesLogged,
+          message
+        }
+      };
+    }
+
+    if (input.action === "wait") {
+      if (
+        input.timeoutMs !== undefined &&
+        (typeof input.timeoutMs !== "number" ||
+          !Number.isFinite(input.timeoutMs) ||
+          input.timeoutMs <= 0)
+      ) {
+        return {
+          success: false,
+          error: {
+            message: "The 'timeoutMs' parameter must be a positive number (up to 300000).",
+            code: "INVALID_ARGUMENT"
+          }
+        };
+      }
+
+      const waitRes = await this.taskManager.wait(taskId, {
+        timeoutMs: input.timeoutMs,
+        signal: context.signal
+      });
+      if (!waitRes.found || !waitRes.task) {
+        return {
+          success: false,
+          error: {
+            message: `Task '${taskId}' not found.`,
+            code: "TASK_NOT_FOUND"
+          }
+        };
+      }
+
+      const task = waitRes.task;
+      const output = this.taskManager.getTailOutput(taskId, input.lines ?? 100);
+      const completed = task.status !== "running";
+      const totalElapsedMs = (task.endedAt ?? Date.now()) - task.startedAt;
+      const bytesLogged = task.bytesLogged ?? 0;
+      const message = waitRes.aborted
+        ? `Wait aborted for task '${task.id}' (status: '${task.status}').`
+        : completed
+          ? `Task '${task.id}' completed with status '${task.status}' (exitCode: ${String(task.exitCode)}, elapsed: ${totalElapsedMs}ms).`
+          : `Task '${task.id}' is still running after waiting ${waitRes.elapsedMs}ms (bytesLogged: ${bytesLogged}).`;
+
+      return {
+        success: true,
+        output: {
+          task,
+          output,
+          completed,
+          timedOut: waitRes.timedOut,
+          elapsedMs: totalElapsedMs,
+          bytesLogged,
+          message
         }
       };
     }

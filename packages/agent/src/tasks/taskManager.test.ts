@@ -158,4 +158,52 @@ describe("TaskManager", () => {
     const tail = taskManager.getTailOutput(record.id, 10);
     expect(Buffer.byteLength(tail, "utf-8")).toBeLessThanOrEqual(16 * 1024);
   });
+
+  it("waits until a running task exits and reports progress metadata", async () => {
+    const record = await taskManager.spawn(
+      'node -e "setTimeout(() => { console.log(\'wait-done\'); }, 200);"',
+      { cwd: tempDir }
+    );
+
+    const waited = await taskManager.wait(record.id, { timeoutMs: 5000 });
+    expect(waited.found).toBe(true);
+    expect(waited.timedOut).toBe(false);
+    expect(waited.elapsedMs).toBeGreaterThanOrEqual(0);
+    expect(waited.task?.status).toBe("exited");
+    expect(waited.task?.exitCode).toBe(0);
+    expect(waited.task?.bytesLogged).toBeGreaterThan(0);
+    expect(waited.task?.lastOutputAt).toBeDefined();
+    expect(taskManager.getTailOutput(record.id, 20)).toContain("wait-done");
+
+    const alreadyExited = await taskManager.wait(record.id, { timeoutMs: 5000 });
+    expect(alreadyExited.found).toBe(true);
+    expect(alreadyExited.timedOut).toBe(false);
+
+    const missing = await taskManager.wait("task-does-not-exist");
+    expect(missing.found).toBe(false);
+  });
+
+  it("returns timedOut when wait expires before task exits and respects abort signals", async () => {
+    const record = await taskManager.spawn(
+      'node -e "setInterval(() => {}, 1000);"',
+      { cwd: tempDir }
+    );
+
+    const timedOutWait = await taskManager.wait(record.id, { timeoutMs: 150 });
+    expect(timedOutWait.found).toBe(true);
+    expect(timedOutWait.timedOut).toBe(true);
+    expect(timedOutWait.task?.status).toBe("running");
+
+    const controller = new AbortController();
+    const waitPromise = taskManager.wait(record.id, {
+      timeoutMs: 5000,
+      signal: controller.signal
+    });
+    controller.abort();
+    const abortedWait = await waitPromise;
+    expect(abortedWait.found).toBe(true);
+    expect(abortedWait.aborted).toBe(true);
+    expect(abortedWait.timedOut).toBe(false);
+    expect(taskManager.get(record.id)?.status).toBe("running");
+  });
 });

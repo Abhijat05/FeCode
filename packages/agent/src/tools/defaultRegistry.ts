@@ -6,9 +6,21 @@ import { WriteFileTool } from "./writeFile.js";
 import { EditFileTool } from "./editFile.js";
 import { ExecuteCommandTool } from "../commands/executeCommandTool.js";
 import { ManageTaskTool } from "../tasks/manageTaskTool.js";
+import { getGlobalTaskManager } from "../tasks/taskManager.js";
 
 export interface DefaultToolRegistryOptions {
   allowedExternalReadDirs?: string[] | (() => string[]);
+}
+
+function resolveAllowedExternalReadDirs(
+  configured?: string[] | (() => string[])
+): () => string[] {
+  return () => {
+    const taskLogDir = getGlobalTaskManager().getLogDir();
+    const extraDirs =
+      typeof configured === "function" ? configured() : (configured ?? []);
+    return Array.from(new Set([...extraDirs, taskLogDir]));
+  };
 }
 
 export function createDefaultToolRegistry(
@@ -17,11 +29,11 @@ export function createDefaultToolRegistry(
   const registry = new DefaultToolRegistry();
   registry.register(new ListDirectoryTool());
   registry.register(
-    new ReadFileTool(
-      options.allowedExternalReadDirs
-        ? { allowedExternalReadDirs: options.allowedExternalReadDirs }
-        : undefined
-    )
+    new ReadFileTool({
+      allowedExternalReadDirs: resolveAllowedExternalReadDirs(
+        options.allowedExternalReadDirs
+      )
+    })
   );
   registry.register(new SearchFilesTool());
   registry.register(new WriteFileTool());

@@ -24,7 +24,17 @@ export interface TaskRecord {
   startedAt: number;
   endedAt: number | null;
   logFile: string;
+  bytesLogged?: number;
+  lastOutputAt?: number;
   error?: string;
+}
+
+export interface WaitTaskResult {
+  found: boolean;
+  task?: TaskRecord;
+  timedOut: boolean;
+  aborted?: boolean;
+  elapsedMs: number;
 }
 
 export interface TaskManagerOptions {
@@ -50,6 +60,7 @@ export class TaskManager {
   private readonly processes = new Map<string, ChildProcess>();
   private readonly ringBuffers = new Map<string, string[]>();
   private readonly logStreams = new Map<string, fs.WriteStream>();
+  private readonly waiters = new Map<string, Set<() => void>>();
   private readonly logDir: string;
   private readonly policy: CommandPolicy;
   private readonly maxRingBufferLines: number;
@@ -175,7 +186,8 @@ export class TaskManager {
       exitCode: null,
       startedAt: Date.now(),
       endedAt: null,
-      logFile
+      logFile,
+      bytesLogged: 0
     };
 
     this.tasks.set(taskId, record);
@@ -183,6 +195,8 @@ export class TaskManager {
 
     const appendToBuffer = (data: Buffer | string) => {
       const text = data.toString();
+      record.bytesLogged = (record.bytesLogged ?? 0) + Buffer.byteLength(text, "utf8");
+      record.lastOutputAt = Date.now();
       const lines = text.split(/\r?\n/);
       for (const line of lines) {
         if (line) {
@@ -233,6 +247,7 @@ export class TaskManager {
           // Ignore
         }
       }
+      this.notifyWaiters(taskId);
     });
 
     child.on("close", (code: number | null) => {
@@ -248,6 +263,7 @@ export class TaskManager {
           // Ignore
         }
       }
+      this.notifyWaiters(taskId);
     });
 
     if (options.signal) {
@@ -261,6 +277,92 @@ export class TaskManager {
     }
 
     return record;
+  }
+
+  public getLogDir(): string {
+    return this.logDir;
+  }
+
+  private notifyWaiters(taskId: string): void {
+    const callbacks = this.waiters.get(taskId);
+    if (!callbacks) return;
+    this.waiters.delete(taskId);
+    for (const cb of callbacks) {
+      try {
+        cb();
+      } catch {
+        // Ignore waiter errors
+      }
+    }
+  }
+
+  public async wait(
+    taskId: string,
+    options: { timeoutMs?: number; signal?: AbortSignal } = {}
+  ): Promise<WaitTaskResult> {
+    const task = this.tasks.get(taskId);
+    if (!task) {
+      return { found: false, timedOut: false, elapsedMs: 0 };
+    }
+    if (task.status !== "running") {
+      return { found: true, task, timedOut: false, elapsedMs: 0 };
+    }
+    if (options.signal?.aborted) {
+      return { found: true, task, timedOut: false, aborted: true, elapsedMs: 0 };
+    }
+
+    const timeoutMs = Math.max(50, Math.min(options.timeoutMs ?? 30_000, 300_000));
+    const startMs = Date.now();
+
+    return new Promise<WaitTaskResult>((resolve) => {
+      if (this.tasks.get(taskId)?.status !== "running") {
+        resolve({
+          found: true,
+          task: this.tasks.get(taskId),
+          timedOut: false,
+          elapsedMs: Date.now() - startMs
+        });
+        return;
+      }
+
+      let settled = false;
+      const timer = setTimeout(() => finish(true, false), timeoutMs);
+
+      const finish = (timedOut: boolean, aborted = false) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (options.signal) {
+          options.signal.removeEventListener("abort", onAbort);
+        }
+        const set = this.waiters.get(taskId);
+        if (set) {
+          set.delete(onTaskDone);
+          if (set.size === 0) this.waiters.delete(taskId);
+        }
+        resolve({
+          found: true,
+          task: this.tasks.get(taskId),
+          timedOut,
+          ...(aborted ? { aborted: true } : {}),
+          elapsedMs: Date.now() - startMs
+        });
+      };
+
+      const onTaskDone = () => finish(false, false);
+      const onAbort = () => finish(false, true);
+
+      let set = this.waiters.get(taskId);
+      if (!set) {
+        set = new Set();
+        this.waiters.set(taskId, set);
+      }
+      set.add(onTaskDone);
+
+      if (options.signal) {
+        options.signal.addEventListener("abort", onAbort, { once: true });
+      }
+    });
   }
 
   public list(): TaskRecord[] {
@@ -344,6 +446,7 @@ export class TaskManager {
 
     task.status = "killed";
     task.endedAt = Date.now();
+    this.notifyWaiters(taskId);
 
     const stream = this.logStreams.get(taskId);
     if (stream && !stream.destroyed) {
