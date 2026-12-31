@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { DefaultCommandPolicy, hasUnquotedForbiddenChars } from "./policy.js";
+import * as fs from "fs/promises";
+import * as os from "os";
+import * as path from "path";
+import {
+  DefaultCommandPolicy,
+  hasUnquotedForbiddenChars,
+  tokenizeCommand
+} from "./policy.js";
+import { NodeCommandExecutor } from "./nodeExecutor.js";
 
 describe("DefaultCommandPolicy", () => {
   const policy = new DefaultCommandPolicy();
@@ -199,5 +207,78 @@ describe("hasUnquotedForbiddenChars — honorSingleQuotes option (Windows shell-
     expect(policy.validate("git -C apps/cli log -n 5").type).toBe("allowed");
     expect(policy.validate("git diff HEAD~1").type).toBe("allowed");
     expect(policy.validate("npx tsc --noEmit").type).toBe("allowed");
+  });
+
+  it("preserves Windows backslash paths in unquoted, double-quoted, and single-quoted arguments", () => {
+    const winPolicy = new DefaultCommandPolicy({ platform: "win32" });
+
+    const unquoted = winPolicy.validate(
+      "node C:\\Users\\ASUS\\.agents\\skills\\design-taste-frontend\\scripts\\consistency.mjs index.html"
+    );
+    expect(unquoted.type).toBe("allowed");
+    expect(unquoted.args).toEqual([
+      "C:\\Users\\ASUS\\.agents\\skills\\design-taste-frontend\\scripts\\consistency.mjs",
+      "index.html"
+    ]);
+
+    const quotedWithSpaces = winPolicy.validate(
+      'node "C:\\Users\\ASUS\\My Project\\scripts\\start.mjs" --port 3000'
+    );
+    expect(quotedWithSpaces.type).toBe("allowed");
+    expect(quotedWithSpaces.args).toEqual([
+      "C:\\Users\\ASUS\\My Project\\scripts\\start.mjs",
+      "--port",
+      "3000"
+    ]);
+
+    const uncPath = winPolicy.validate("node \\\\server\\share\\scripts\\start.mjs");
+    expect(uncPath.type).toBe("allowed");
+    expect(uncPath.args).toEqual(["\\\\server\\share\\scripts\\start.mjs"]);
+
+    expect(
+      tokenizeCommand("node 'C:\\Users\\ASUS\\scripts\\start.mjs'", {
+        platform: "win32"
+      })
+    ).toEqual(["node", "C:\\Users\\ASUS\\scripts\\start.mjs"]);
+
+    // Preserves explicit \" and \\ escapes inside double-quoted inline code strings
+    expect(
+      tokenizeCommand('node -e "console.log(\\"C:\\\\\\\\dir\\\\\\\\file\\")"', {
+        platform: "win32"
+      })
+    ).toEqual(["node", "-e", 'console.log("C:\\\\dir\\\\file")']);
+  });
+
+  it("executes node scripts addressed via backslash paths on Windows", async () => {
+    if (process.platform !== "win32") {
+      return;
+    }
+
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "fecode-win-path-"));
+    try {
+      const subDir = path.join(tempDir, "nested dir");
+      await fs.mkdir(subDir, { recursive: true });
+      const scriptA = path.join(tempDir, "direct.mjs");
+      const scriptB = path.join(subDir, "spaced.mjs");
+      await fs.writeFile(scriptA, 'console.log("direct-ok");\n', "utf-8");
+      await fs.writeFile(scriptB, 'console.log("spaced-ok");\n', "utf-8");
+
+      const executor = new NodeCommandExecutor();
+      const resA = await executor.execute(`node ${scriptA}`, {
+        cwd: tempDir,
+        signal: new AbortController().signal
+      });
+      expect(resA.exitCode).toBe(0);
+      expect(resA.stdout).toContain("direct-ok");
+
+      const resB = await executor.execute(`node "${scriptB}"`, {
+        cwd: tempDir,
+        signal: new AbortController().signal
+      });
+      expect(resB.exitCode).toBe(0);
+      expect(resB.stdout).toContain("spaced-ok");
+    } finally {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
   });
 });

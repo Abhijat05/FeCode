@@ -71,7 +71,15 @@ export function hasUnquotedForbiddenChars(
   return false;
 }
 
-export function tokenizeCommand(commandStr: string): string[] {
+export interface TokenizeCommandOptions {
+  platform?: string;
+}
+
+export function tokenizeCommand(
+  commandStr: string,
+  options: TokenizeCommandOptions = {}
+): string[] {
+  const platform = options.platform ?? process.platform;
   const tokens: string[] = [];
   let currentToken = "";
   let inQuotes = false;
@@ -88,6 +96,35 @@ export function tokenizeCommand(commandStr: string): string[] {
     }
 
     if (char === "\\") {
+      if (inQuotes && quoteChar === "'") {
+        // Single quotes do not interpret backslashes as escape characters.
+        currentToken += char;
+        continue;
+      }
+
+      if (inQuotes && quoteChar === '"') {
+        const nextChar = commandStr[i + 1];
+        const escapableInDoubleQuotes =
+          platform === "win32"
+            ? nextChar === '"' || nextChar === "\\"
+            : nextChar === '"' ||
+              nextChar === "\\" ||
+              nextChar === "$" ||
+              nextChar === "`";
+        if (escapableInDoubleQuotes) {
+          isEscaped = true;
+          continue;
+        }
+        currentToken += char;
+        continue;
+      }
+
+      if (platform === "win32") {
+        // On Windows, unquoted backslashes are path separators (e.g. C:\Users\..., \\server\share).
+        currentToken += char;
+        continue;
+      }
+
       isEscaped = true;
       continue;
     }
@@ -233,7 +270,7 @@ export class DefaultCommandPolicy implements CommandPolicy {
       };
     }
 
-    const tokens = tokenizeCommand(trimmed);
+    const tokens = tokenizeCommand(trimmed, { platform: this.platform });
     if (tokens.length === 0) {
       return {
         type: "denied",
