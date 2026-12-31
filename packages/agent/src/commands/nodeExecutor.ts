@@ -160,7 +160,7 @@ export class NodeCommandExecutor implements CommandExecutor {
     const timeoutMs = options.timeoutMs ?? 30000;
     const enableHeartbeat = options.enableHeartbeat ?? true;
     const maxTotalTimeoutMs =
-      options.maxTotalTimeoutMs ?? Math.max(timeoutMs * 10, 300000);
+      options.maxTotalTimeoutMs ?? Math.min(1_200_000, Math.max(timeoutMs * 2, 300_000));
     const maxOutputBytes = options.maxOutputBytes ?? 1024 * 1024;
     const childEnv = prepareChildEnvironment(options.env);
     const lowerExec = executable.toLowerCase();

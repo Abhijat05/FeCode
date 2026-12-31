@@ -268,4 +268,46 @@ describe("ExecuteCommandTool", () => {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("forwards bounded timeoutMs up to 600000ms (10 minutes) and clamps extreme values", async () => {
+    mockExecutor.defaultResult = {
+      exitCode: 0,
+      stdout: "ok",
+      stderr: "",
+      timedOut: false,
+      truncated: false
+    };
+
+    await tool.execute({ command: "node script.mjs" }, context);
+    expect(mockExecutor.executedCommands[0].options.timeoutMs).toBe(60_000);
+    expect(mockExecutor.executedCommands[0].options.maxTotalTimeoutMs).toBe(300_000);
+
+    await tool.execute({ command: "node slow-audit.mjs", timeoutMs: 600_000 }, context);
+    expect(mockExecutor.executedCommands[1].options.timeoutMs).toBe(600_000);
+    expect(mockExecutor.executedCommands[1].options.maxTotalTimeoutMs).toBe(1_200_000);
+
+    await tool.execute({ command: "node huge.mjs", timeoutMs: 9_999_999 }, context);
+    expect(mockExecutor.executedCommands[2].options.timeoutMs).toBe(600_000);
+
+    const invalidRes = await tool.execute({ command: "node bad.mjs", timeoutMs: -10 }, context);
+    expect(invalidRes.success).toBe(false);
+    expect(invalidRes.error?.code).toBe("INVALID_ARGUMENT");
+  });
+
+  it("returns actionable timeout remediation hint when command times out", async () => {
+    mockExecutor.defaultResult = {
+      exitCode: null,
+      stdout: "",
+      stderr: "",
+      timedOut: true,
+      truncated: false,
+      error: "Command execution timed out after 60000ms of inactivity."
+    };
+
+    const res = await tool.execute({ command: "node consistency.mjs" }, context);
+    expect(res.success).toBe(false);
+    expect(res.error?.code).toBe("TIMEOUT");
+    expect(res.error?.message).toContain("timeoutMs");
+    expect(res.error?.message).toContain("600000");
+  });
 });

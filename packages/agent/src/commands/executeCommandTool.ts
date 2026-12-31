@@ -7,9 +7,14 @@ import { TaskManager, getGlobalTaskManager } from "../tasks/taskManager.js";
 import { checkGitLockStatus, cleanStaleGitLock } from "../git/gitLockUtils.js";
 import { detectMaskedCommandFailure } from "./failureDetector.js";
 
+export const DEFAULT_COMMAND_TIMEOUT_MS = 60_000;
+export const MAX_COMMAND_TIMEOUT_MS = 600_000; // 10 minutes
+export const MAX_COMMAND_TOTAL_TIMEOUT_MS = 1_200_000; // 20 minutes ceiling with activity heartbeats
+
 export interface ExecuteCommandInput {
   command: string;
   cwd?: string;
+  timeoutMs?: number;
   isDaemon?: boolean;
   ignoreMaskedFailures?: boolean;
 }
@@ -19,7 +24,7 @@ export class ExecuteCommandTool
   public readonly name = "execute_command";
   public readonly permissionCategory = "execute";
   public readonly description =
-    "Execute a controlled development command (npm, npx, pnpm, yarn, bun, node, git) within the project workspace after user approval. DO NOT use this tool to inspect, read, or search files; use read_file, list_directory, or search_files instead.";
+    "Execute a controlled development command (npm, npx, pnpm, yarn, bun, node, git) within the project workspace after user approval. Supports configurable timeoutMs up to 600000 (10 minutes) for silent or slow scripts such as browser audits. DO NOT use this tool to inspect, read, or search files; use read_file, list_directory, or search_files instead.";
   public readonly inputSchema = {
     type: "object",
     properties: {
@@ -32,6 +37,11 @@ export class ExecuteCommandTool
         type: "string",
         description:
           "Optional working directory relative to the project workspace root in which to execute the command."
+      },
+      timeoutMs: {
+        type: "number",
+        description:
+          "Optional inactivity timeout in milliseconds (default: 60000, max: 600000 / 10 minutes). Increase this (e.g. 600000) for slow builds, E2E suites, or headless-browser verification scripts that run silently before printing output."
       },
       isDaemon: {
         type: "boolean",
@@ -71,6 +81,32 @@ export class ExecuteCommandTool
         }
       };
     }
+
+    if (input.timeoutMs !== undefined) {
+      if (
+        typeof input.timeoutMs !== "number" ||
+        !Number.isFinite(input.timeoutMs) ||
+        input.timeoutMs <= 0
+      ) {
+        return {
+          success: false,
+          error: {
+            message:
+              "The 'timeoutMs' argument must be a positive number of milliseconds (up to 600000).",
+            code: "INVALID_ARGUMENT"
+          }
+        };
+      }
+    }
+
+    const effectiveTimeoutMs =
+      input.timeoutMs !== undefined
+        ? Math.max(100, Math.min(Math.floor(input.timeoutMs), MAX_COMMAND_TIMEOUT_MS))
+        : DEFAULT_COMMAND_TIMEOUT_MS;
+    const effectiveMaxTotalTimeoutMs = Math.min(
+      MAX_COMMAND_TOTAL_TIMEOUT_MS,
+      Math.max(effectiveTimeoutMs * 2, 300_000)
+    );
 
     let effectiveCwd = context.cwd;
     if (input.cwd && typeof input.cwd === "string" && input.cwd.trim()) {
@@ -163,6 +199,8 @@ export class ExecuteCommandTool
 
     let result = await this.executor.execute(input.command, {
       cwd: effectiveCwd,
+      timeoutMs: effectiveTimeoutMs,
+      maxTotalTimeoutMs: effectiveMaxTotalTimeoutMs,
       signal: context.signal
     });
 
@@ -178,6 +216,8 @@ export class ExecuteCommandTool
             // Auto-recovery retry!
             const retryResult = await this.executor.execute(input.command, {
               cwd: effectiveCwd,
+              timeoutMs: effectiveTimeoutMs,
+              maxTotalTimeoutMs: effectiveMaxTotalTimeoutMs,
               signal: context.signal
             });
             if (
@@ -209,12 +249,17 @@ export class ExecuteCommandTool
         }
       }
 
+      const baseMsg =
+        result.error ||
+        `Command exited with non-zero status code: ${result.exitCode}`;
+      const timeoutHint = result.timedOut
+        ? ` Pass a larger 'timeoutMs' (up to ${MAX_COMMAND_TIMEOUT_MS} for 10 minutes) if the command runs silently before emitting output, or set 'isDaemon: true' for background processes.`
+        : "";
+
       return {
         success: false,
         error: {
-          message:
-            result.error ||
-            `Command exited with non-zero status code: ${result.exitCode}`,
+          message: `${baseMsg}${timeoutHint}`,
           code: result.timedOut ? "TIMEOUT" : "EXECUTION_FAILED"
         },
         output: result
