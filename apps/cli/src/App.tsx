@@ -38,6 +38,8 @@ import {
   type McpRegistrationResult,
   getNextExecutionMode,
   parseExecutionMode,
+  getGlobalTaskManager,
+  type TaskRecord,
   type ExecutionMode,
   type SkillRegistry
 } from "@fecode/agent";
@@ -436,7 +438,20 @@ export const App: React.FC<AppProps> = ({
   const [isWaitingForModel, setIsWaitingForModel] = useState(false);
   const [heldToolName, setHeldToolName] = useState<string | undefined>(undefined);
   const [heldToolTarget, setHeldToolTarget] = useState<string | undefined>(undefined);
+  const [heldToolStartedAt, setHeldToolStartedAt] = useState<number | undefined>(undefined);
   const toolHoldTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const [backgroundTasks, setBackgroundTasks] = useState<TaskRecord[]>(() =>
+    getGlobalTaskManager().listRunning()
+  );
+
+  useEffect(() => {
+    const taskManager = getGlobalTaskManager();
+    const syncTasks = () => {
+      setBackgroundTasks(taskManager.listRunning());
+    };
+    syncTasks();
+    return taskManager.subscribe(syncTasks);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -3262,6 +3277,7 @@ export const App: React.FC<AppProps> = ({
     }
     setHeldToolName(undefined);
     setHeldToolTarget(undefined);
+    setHeldToolStartedAt(undefined);
     setIsWaitingForModel(true);
     setExecutionStartTime(turnStartMs);
     const newTurn: Turn = {
@@ -3570,19 +3586,34 @@ export const App: React.FC<AppProps> = ({
             clearTimeout(toolHoldTimerRef.current);
             toolHoldTimerRef.current = null;
           }
+          const toolStartedAt = Date.now();
           setIsWaitingForModel(false);
           setHeldToolName(event.call.name);
           toolCallMap.set(event.call.id, event.call.name);
           const args = (typeof event.call.arguments === "object" && event.call.arguments !== null
             ? event.call.arguments
             : {}) as Record<string, unknown>;
-          const target = (args.path || args.filePath || args.target || args.command || args.query || args.file || undefined) as string | undefined;
+          const manageTaskTarget =
+            event.call.name === "manage_task" &&
+            args.action === "wait" &&
+            typeof args.taskId === "string"
+              ? `waiting on ${args.taskId}`
+              : undefined;
+          const target = (args.path ||
+            args.filePath ||
+            args.target ||
+            args.command ||
+            args.query ||
+            args.file ||
+            manageTaskTarget ||
+            undefined) as string | undefined;
           setHeldToolTarget(typeof target === "string" ? target : undefined);
+          setHeldToolStartedAt(toolStartedAt);
           activeToolCalls.set(event.call.id, {
             id: event.call.id,
             name: event.call.name,
             target,
-            startedAt: Date.now()
+            startedAt: toolStartedAt
           });
           setUiState((prev) => prev ? {
             ...prev,
@@ -3590,7 +3621,7 @@ export const App: React.FC<AppProps> = ({
               callId: event.call.id,
               toolName: event.call.name,
               target,
-              startedAt: Date.now()
+              startedAt: toolStartedAt
             }
           } : prev);
         } else if (event.type === "tool_result") {
@@ -3666,10 +3697,12 @@ export const App: React.FC<AppProps> = ({
               toolHoldTimerRef.current = null;
               setHeldToolName(undefined);
               setHeldToolTarget(undefined);
+              setHeldToolStartedAt(undefined);
             }, remainingHoldMs);
           } else {
             setHeldToolName(undefined);
             setHeldToolTarget(undefined);
+            setHeldToolStartedAt(undefined);
           }
         } else if (event.type === "plan_created") {
           const planSummary = `Plan: ${event.plan.objective}\n\n`;
@@ -4066,6 +4099,7 @@ export const App: React.FC<AppProps> = ({
       }
       setHeldToolName(undefined);
       setHeldToolTarget(undefined);
+      setHeldToolStartedAt(undefined);
       setIsWaitingForModel(false);
       setIsGenerating(false);
       setIsThinking(false);
@@ -4127,6 +4161,7 @@ export const App: React.FC<AppProps> = ({
     hasModal
   });
 
+  const activeToolName = uiState?.activeTool?.toolName || heldToolName;
   const activeRawTarget = uiState?.activeTool?.target || heldToolTarget;
   const activeDetail =
     activeRawTarget &&
@@ -4136,6 +4171,22 @@ export const App: React.FC<AppProps> = ({
       ? liveActivity === "running"
         ? activeRawTarget
         : activeRawTarget.split(/[\\/]/).filter(Boolean).pop() || activeRawTarget
+      : undefined;
+  const activeCommand =
+    isGenerating &&
+    (activeToolName === "execute_command" || activeToolName === "manage_task") &&
+    activeRawTarget
+      ? activeRawTarget
+      : undefined;
+  const activeCommandStartedAt =
+    uiState?.activeTool?.startedAt ?? heldToolStartedAt;
+  const nowRefMs =
+    executionStartTime !== undefined && activeElapsedMs !== undefined
+      ? executionStartTime + activeElapsedMs
+      : undefined;
+  const activeCommandElapsedMs =
+    activeCommand && activeCommandStartedAt !== undefined && nowRefMs !== undefined
+      ? Math.max(0, nowRefMs - activeCommandStartedAt)
       : undefined;
 
   return (
@@ -4261,6 +4312,9 @@ export const App: React.FC<AppProps> = ({
           activeStepTitle={activeStepTitle}
           activeView={activeView}
           activity={liveActivity}
+          activeCommand={activeCommand}
+          activeCommandElapsedMs={activeCommandElapsedMs}
+          backgroundTasks={backgroundTasks}
           isReconciliation={Boolean(pendingPlanBlocked?.reconciliationResult)}
           recoveryMode={
             pendingRecoveryContinuation

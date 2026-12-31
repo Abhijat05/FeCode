@@ -8,6 +8,7 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 import {
   DefaultGitRepository,
+  getGlobalTaskManager,
   getProjectIdentifier,
   type Agent,
   type AgentEvent,
@@ -3845,6 +3846,73 @@ describe("CLI App Component", () => {
       const frame = lastFrame() ?? "";
       expect(frame).not.toMatch(/\/128k tokens/);
       expect(frame).not.toMatch(/\(\d+%\)/);
+    });
+
+    it("shows running background servers with port and active foreground commands in the footer", async () => {
+      const mockAgent = new MockAgent();
+      let releaseTool!: () => void;
+      const toolBlocker = new Promise<void>((resolve) => {
+        releaseTool = resolve;
+      });
+
+      mockAgent.runFn = async function* () {
+        yield {
+          type: "tool_call",
+          call: {
+            id: "call-install",
+            name: "execute_command",
+            arguments: { command: "npm install" }
+          }
+        };
+        await toolBlocker;
+        yield {
+          type: "tool_result",
+          callId: "call-install",
+          result: { success: true, output: { exitCode: 0 } }
+        };
+        yield { type: "text", content: "Installed." };
+        yield { type: "done" };
+      };
+
+      const taskManager = getGlobalTaskManager();
+      const tmpCwd = await fs.mkdtemp(path.join(os.tmpdir(), "fecode-footer-bg-"));
+      let bgTaskId: string | undefined;
+
+      try {
+        const { lastFrame, stdin } = render(<App agent={mockAgent} cwd="/test" />);
+        await delay(50);
+
+        const bgTask = await taskManager.spawn(
+          'node -e "console.log(\'Local: http://localhost:4173/\'); setInterval(() => {}, 1000);"',
+          { cwd: tmpCwd }
+        );
+        bgTaskId = bgTask.id;
+
+        await delay(350);
+        const idleWithBgFrame = lastFrame() ?? "";
+        expect(idleWithBgFrame).toContain("bg:");
+        expect(idleWithBgFrame).toContain(":4173");
+
+        await typeAndSubmit(stdin, "install deps");
+        await delay(80);
+        const activeFgFrame = lastFrame() ?? "";
+        expect(activeFgFrame).toContain("Running: npm install");
+        expect(activeFgFrame).toContain(":4173");
+
+        releaseTool();
+        await delay(80);
+
+        await taskManager.kill(bgTask.id);
+        bgTaskId = undefined;
+        await delay(50);
+        const cleanedFrame = lastFrame() ?? "";
+        expect(cleanedFrame).not.toContain(":4173");
+      } finally {
+        if (bgTaskId) {
+          await taskManager.kill(bgTaskId).catch(() => {});
+        }
+        await fs.rm(tmpCwd, { recursive: true, force: true });
+      }
     });
   });
 

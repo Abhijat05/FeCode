@@ -636,6 +636,48 @@ describe("Phase 5AD: Modular UI Components", () => {
     expect(frame).toContain("ctrl+c exit");
   });
 
+  it("renders active foreground command and running background servers in StatusBar", () => {
+    const fgFrame =
+      render(
+        <StatusBar
+          status="executing"
+          isGenerating={true}
+          columns={100}
+          activeCommand="npm install"
+          activeCommandElapsedMs={14_000}
+        />
+      ).lastFrame() ?? "";
+    expect(fgFrame).toContain("Running: npm install (14s)");
+
+    const bgIdleFrame =
+      render(
+        <StatusBar
+          status="idle"
+          isGenerating={false}
+          columns={100}
+          backgroundTasks={[
+            { id: "task-1", command: "npm run dev", port: 5173 }
+          ]}
+        />
+      ).lastFrame() ?? "";
+    expect(bgIdleFrame).toContain("bg: npm run dev :5173");
+    expect(bgIdleFrame).toContain("ctrl+c exit");
+
+    const multiNarrowFrame =
+      render(
+        <StatusBar
+          status="idle"
+          isGenerating={false}
+          columns={60}
+          backgroundTasks={[
+            { id: "task-1", command: "node worker.mjs" },
+            { id: "task-2", command: "npm run dev", port: 3000 }
+          ]}
+        />
+      ).lastFrame() ?? "";
+    expect(multiNarrowFrame).toContain("2 bg:3000");
+  });
+
   it("renders AppShell containing header, body, and footer slots", () => {
     const { lastFrame } = render(
       <AppShell

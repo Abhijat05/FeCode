@@ -8,6 +8,13 @@ import {
 import { ActivitySprite } from "./ThinkingIndicator.js";
 import { symbols } from "./symbols.js";
 
+export interface BackgroundTaskSummary {
+  id: string;
+  command: string;
+  port?: number;
+  startedAt?: number;
+}
+
 export interface StatusBarProps {
   status?: string;
   activeStep?: number;
@@ -23,7 +30,40 @@ export interface StatusBarProps {
   activeView?: string;
   columns?: number;
   exitPending?: boolean;
+  activeCommand?: string;
+  activeCommandElapsedMs?: number;
+  backgroundTasks?: BackgroundTaskSummary[];
   activity?: ActivityState;
+}
+
+function formatBackgroundTasksLabel(
+  tasks: BackgroundTaskSummary[] | undefined,
+  layout: "wide" | "medium" | "narrow" | "very_narrow"
+): string {
+  if (!tasks || tasks.length === 0) return "";
+  const withPort = [...tasks].reverse().find((t) => t.port !== undefined);
+  const primary = withPort ?? tasks[tasks.length - 1];
+  const cleanCmd = primary.command.replace(/\s+/g, " ").trim();
+  const extraCount = tasks.length - 1;
+  const portSuffix = primary.port !== undefined ? ` :${primary.port}` : "";
+
+  if (layout === "very_narrow") {
+    return primary.port !== undefined ? `bg:${primary.port}` : `${tasks.length} bg`;
+  }
+  if (layout === "narrow") {
+    if (primary.port !== undefined) {
+      return extraCount > 0 ? `${tasks.length} bg:${primary.port}` : `bg:${primary.port}`;
+    }
+    return extraCount > 0
+      ? `${tasks.length} bg: ${truncateText(cleanCmd, 12)}`
+      : `bg: ${truncateText(cleanCmd, 14)}`;
+  }
+
+  const maxCmdLen = layout === "wide" ? 28 : 18;
+  const cmdDisplay = truncateText(cleanCmd, maxCmdLen);
+  const extraSuffix = extraCount > 0 ? ` +${extraCount}` : "";
+  const prefix = extraCount > 0 ? `bg (${tasks.length}): ` : "bg: ";
+  return `${prefix}${cmdDisplay}${portSuffix}${extraSuffix}`;
 }
 
 const ACTIVE_STATUSES = new Set([
@@ -48,6 +88,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   activeView = "main",
   columns: explicitColumns,
   exitPending = false,
+  activeCommand,
+  activeCommandElapsedMs,
+  backgroundTasks,
   activity
 }) => {
   const { stdout } = useStdout();
@@ -96,14 +139,32 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       );
     }
 
+    const cleanActiveCmd = activeCommand ? activeCommand.replace(/\s+/g, " ").trim() : "";
+    const maxCmdLen = layout === "wide" ? 36 : layout === "medium" ? 24 : 14;
+    const elapsedSuffix =
+      activeCommandElapsedMs !== undefined && activeCommandElapsedMs >= 1000
+        ? ` (${Math.floor(activeCommandElapsedMs / 1000)}s)`
+        : "";
+    const renderRunningCommandText = () => (
+      <Text color="green">
+        {spinner}Running: {truncateText(cleanActiveCmd, maxCmdLen)}
+        {elapsedSuffix}
+      </Text>
+    );
+
     if (activeStep !== undefined && totalSteps !== undefined && totalSteps > 0) {
       const maxTitleLen = layout === "wide" ? 40 : layout === "medium" ? 25 : 15;
       const displayTitle = activeStepTitle ? `: ${truncateText(activeStepTitle, maxTitleLen)}` : "";
       const stepText = `Step ${activeStep}/${totalSteps}${displayTitle}`;
+      const stepCmdSuffix =
+        cleanActiveCmd && layout !== "very_narrow"
+          ? ` ${symbols.bullet} ${truncateText(cleanActiveCmd, layout === "wide" ? 26 : 16)}${elapsedSuffix}`
+          : "";
       if (status === "executing" || isGenerating) {
         return (
           <Text color="green">
             {spinner}Executing {stepText}
+            {stepCmdSuffix}
           </Text>
         );
       }
@@ -114,6 +175,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         return (
           <Text color="cyan">
             {spinner}Verifying ({stepText})
+            {stepCmdSuffix}
           </Text>
         );
       }
@@ -127,7 +189,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       case "generating":
       case "executing":
       case "running":
-        return <Text color="green">{spinner}Executing task{symbols.ellipsis}</Text>;
+        return cleanActiveCmd
+          ? renderRunningCommandText()
+          : <Text color="green">{spinner}Executing task{symbols.ellipsis}</Text>;
       case "planning":
         return <Text color="cyan">{spinner}Generating task plan{symbols.ellipsis}</Text>;
       case "awaiting_plan_approval":
@@ -135,12 +199,25 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       case "awaiting_step_approval":
         return <Text color="yellow">{symbols.warning} Step approval required</Text>;
       case "verifying":
+        if (cleanActiveCmd) {
+          return (
+            <Text color="cyan">
+              {spinner}Verifying: {truncateText(cleanActiveCmd, maxCmdLen)}
+              {elapsedSuffix}
+            </Text>
+          );
+        }
         return <Text color="cyan">{spinner}Verifying changes{symbols.ellipsis}</Text>;
       case "recovering":
         return <Text color="yellow">{spinner}Performing recovery{symbols.ellipsis}</Text>;
       case "blocked":
         return <Text color="red">{symbols.alert} Plan execution blocked</Text>;
       case "completed":
+        if (isGenerating) {
+          return cleanActiveCmd
+            ? renderRunningCommandText()
+            : <Text color="green">{spinner}Executing task{symbols.ellipsis}</Text>;
+        }
         return <Text color="green">{symbols.check} Task completed</Text>;
       case "failed":
         return <Text color="red">{symbols.fail} Task failed</Text>;
@@ -148,6 +225,12 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         return <Text color="gray">{symbols.cancelled} Task cancelled</Text>;
       case "idle":
       default:
+        if (cleanActiveCmd) {
+          return renderRunningCommandText();
+        }
+        if (isGenerating) {
+          return <Text color="green">{spinner}Executing task{symbols.ellipsis}</Text>;
+        }
         return null;
     }
   };
@@ -319,6 +402,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   };
 
   const statusText = renderStatusText();
+  const bgLabel = formatBackgroundTasksLabel(backgroundTasks, layout);
 
   return (
     <Box
@@ -330,6 +414,14 @@ export const StatusBar: React.FC<StatusBarProps> = ({
     >
       <Box flexShrink={1} flexDirection="row" alignItems="center">
         {statusText ? <Box flexShrink={1}>{statusText}</Box> : null}
+        {bgLabel ? (
+          <Box marginLeft={statusText ? 2 : 0} flexShrink={1}>
+            {statusText ? <Text color="gray">{symbols.rail} </Text> : null}
+            <Text color="cyan">
+              {symbols.dot} {bgLabel}
+            </Text>
+          </Box>
+        ) : null}
       </Box>
       <Box flexShrink={0}>{renderShortcuts()}</Box>
     </Box>
